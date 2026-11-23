@@ -142,12 +142,29 @@ export function problemsOf<const D extends Refusing>(descriptor: D, wording: Wor
 /**
  * HTTP only: the status each of a descriptor's rejections answers with, beside the route's method and path. It does
  * not compile unless every rejection has one and no other code appears. An MCP edge ignores it. oRPC maps a status by
- * code alone, so a code another slice also refuses with answers the same status there (`slices/index.ts` checks).
+ * code alone, so a code another slice also refuses with answers the same status there (`mergeStatuses` checks).
  */
 export const statusesOf = <
   const D extends Refusing,
   const S extends Record<CodeOf<D>, number> & Record<Exclude<keyof S, CodeOf<D>>, never>,
 >(_descriptor: D, statuses: S): Readonly<Record<string, number>> => statuses
+
+/**
+ * Several slices' (or contexts') statuses in one map, as oRPC keys them: by code alone, so a code is one status
+ * everywhere. Two that answer the same code with different statuses stop the boot, naming both.
+ *
+ *   export const statuses = mergeStatuses(addItemStatuses, submitCartStatuses)
+ */
+export function mergeStatuses(...maps: ReadonlyArray<Readonly<Record<string, number>>>): Readonly<Record<string, number>> {
+  const merged: Record<string, number> = {}
+  for (const [code, status] of maps.flatMap((m) => Object.entries(m))) {
+    if (merged[code] !== undefined && merged[code] !== status) {
+      throw new Error(`${code} answers ${merged[code]} in one slice and ${status} in another`)
+    }
+    merged[code] = status
+  }
+  return merged
+}
 
 /**
  * What the domain answered, as the contract's declared error, worded as the contract words it, to throw from a

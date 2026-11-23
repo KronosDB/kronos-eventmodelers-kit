@@ -58,37 +58,46 @@ Inside `src/slices/<context>/<slice>/`:
 
 | File | What |
 |---|---|
-| `automation.ts` | its `processor` (below) and `export const automation = [eventHandler(Trigger, …), …].map((h) => ({ ...h, processor }))`: one plain handler per event it reacts to |
+| `automation.ts` | `export const automation = [eventHandler(Trigger, …), …]`: one plain handler per event it reacts to, and no processor (`index.ts` gives them theirs) |
 | `state.ts` | EVERY fold the slice loads, in one file: the automation's states and the command's decision state alike — never a file of its own (`mailing.ts`, …) |
 | `schema.ts`, `projection.ts` | only for a todo list kept in a read model of its own: its table, and one plain `eventHandler` per INBOUND event, listed first in `automation` |
 | `command.ts`, `handler.ts` | the command it sends (with its rejections inline), when this slice owns it, as in build-state-change, without a contract |
 | `<client>.ts` | only when it calls an outside system: the type of what it needs from it, each call taking `ctx: ClientContext` last, e.g. `publisher.ts` with `CartPublisher` |
-| `index.ts` | `export const <camelName> = { commandHandlers: [handle], eventHandlers: automation } satisfies Slice`; when the command calls an outside system: a function of its client, `(publisher: CartPublisher) => ({ commandHandlers: [handle(publisher)], eventHandlers: automation })`, wired in the context's `index.ts` (`.build-kit/CLAUDE.md`, "What a slice needs from outside") |
+| `index.ts` | a function of exactly what the slice uses, building its processor (below) and returning `{ commandHandlers: [handle], queryHandlers: [], eventHandlers: automation.map((handler) => ({ ...handler, processor })) }`, all three lists: `(eventProcessor: (name: string) => EventProcessor, deadLetterQueue: SequencedDeadLetterQueue) => …`; with a read model of its own, `eventProcessor` alone (below); never the database: `main.ts` pipes every event handler through `drizzleHandler` so it gets `ctx.db`; when the command calls an outside system, its client first: `publishCart(publisher, eventProcessor, deadLetterQueue)`, wired in the context's `index.ts` (`.build-kit/CLAUDE.md`, "What a slice needs from outside") |
 | `slice.spec.ts` | exactly the slice's scenarios: one `it(...)` per specification and storyline, the command's decisions and the automation driven by its trigger; none when the board has none |
 
 ## The processor
 
-Each slice builds its own, with kronos-ts directly, typed `PartialProcessor` from `#kit`, and named after the slice
-folder (a new name replays the log from the start). A stateful automation runs one lane per id it acts on, lanes side
-by side, a failing event parked in its own lane only — `concurrent` and `deadLettering` take the same sequence. It
-reads the id from the payload, narrowed with `is()` so the field is typed (an event handed to a processor carries no
-tags); each event the automation reacts to gets its own `is()`, and anything else runs in a lane of its own:
+Each slice builds its own in its `index.ts`, with kronos-ts directly, named after the slice folder (a new name
+replays the log from the start). The slice's function takes `eventProcessor`, core's with the log, tokens and unit of
+work already applied, so it says only the name, and what the processor does with its batch. A stateful automation
+runs one lane per id it acts on, lanes side by side, a failing event parked in its own lane only — `concurrent` and
+`deadLettering` take the same sequence, and the dead-letter queue comes in as a parameter:
 
 ```ts
-const perCart: Sequence = (e) => (is(e, CartSubmitted) ? e.payload.aggregateId : e.identifier)
+const perCart: Sequence = (e) => e.tags.find((t) => t.key === "aggregateId")?.value ?? e.identifier
 
-const processor: PartialProcessor = (eventStore, tokenStore, unitOfWork, deadLetterQueue) =>
-  deadLettering(
-    concurrent(batched(eventProcessor("publish-cart", eventStore, tokenStore, unitOfWork), 100), perCart),
-    deadLetterQueue,
-    perCart,
-  )
+export const publishCart = (
+  publisher: CartPublisher,
+  eventProcessor: (name: string) => EventProcessor,
+  deadLetterQueue: SequencedDeadLetterQueue,
+) => {
+  const processor = deadLettering(concurrent(batched(eventProcessor("publish-cart"), 100), perCart), deadLetterQueue, perCart)
+  return {
+    commandHandlers: [handle(publisher)],
+    queryHandlers: [],
+    eventHandlers: automation.map((handler) => ({ ...handler, processor })),
+  }
+}
 ```
 
 An automation with a read model of its own runs it and the automation on one processor in global order, its
 projection handlers first, so the rows it reads are current up to the very event it handles:
-`batched(eventProcessor("<slice-folder>", eventStore, tokenStore, unitOfWork), 100)`. No lanes and no
-dead-lettering: a failing send holds the slice. Say so in a comment on the processor.
+`batched(eventProcessor("<slice-folder>"), 100)`. No lanes and no dead-lettering: a failing send holds the slice. Say
+so in a comment on the processor. Its function takes no dead-letter queue, only `eventProcessor`, as
+`references/from-a-read-model/archive-item/index.ts` does: `archiveItem = (eventProcessor) => …`, every event handler
+`{ ...handler, processor }`. No slice takes the database or puts a wrapper over its handlers for it: `main.ts` pipes
+every query and event handler through `drizzleHandler` so it gets `ctx.db`, in the handling's transaction, the batch's for a processor.
 
 ## Steps
 
@@ -115,18 +124,23 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
    through `ctx.query`:
    a query is its own task and does not see what this batch wrote.
 5. **Code an earlier build wrote for the todo list** (a projection slice of its own): this slice takes it over.
-   Delete its folder and its entry in its context's `index.ts`, run `bun run db:generate` for the migration that drops
+   Delete its folder and its call in its context's `index.ts`, run `bun run db:generate` for the migration that drops
    its table (if this slice adds its own table, run it once after the deletion and once after the addition), and
    record it with `info --kind decision`. A view a screen still reads stays, untouched.
-6. **Specs**: one spec file, with TWO fixtures at the top, each `fixture(testApp(...))` with `fixture` from
-   `@kronos-ts/test` and `testApp` from `#test` (`testApp` drops its database, and stops its app, after the last test):
-   - `const decisions = fixture(testApp([{ commandHandlers: [handle] }]))` for the command's decisions
-     (`[handle(stub)]` when it calls an outside system: a stand-in, never asserted),
-     in memory, as in build-state-change. The command handler alone: in the whole slice the automation would act on a
-     `given` trigger, as it does in production, and the decision would see the command already sent.
-   - `const scenarios = fixture(testApp([<slice>], { db: true }))` for the automation (`<slice>(stub)` when its
-     command takes a client: a stand-in that runs in `ctx.trace.run(...)` as a real one does), on Postgres (`bun run
-     infra:up`): `await scenarios.when(event(Trigger, …)).then(commands(command(Cmd, …)), events(event(Trigger, …), ...appended events))` — the arriving event counts as appended.
+6. **Specs**: one spec file, with TWO fixtures at the top, each on infrastructure of its own from
+   `testInfrastructure` (`#test`; it stops its app, and drops its database, after the last test), with `fixture` from
+   `@kronos-ts/test`:
+   - `const decisions = fixture((await testInfrastructure()).app({ commandHandlers: [handle], queryHandlers: [], eventHandlers: [] }))` for the command's
+     decisions (`[handle(stub)]` when it calls an outside system: a stand-in, never asserted), in memory, as in
+     build-state-change. The command handler alone: in the whole slice the automation would act on a `given` trigger,
+     as it does in production, and the decision would see the command already sent.
+   - `const { app, eventProcessor, deadLetterQueue } = await testInfrastructure()` and
+     `const scenarios = fixture(app(<slice>(eventProcessor, deadLetterQueue)))` for the automation, its arguments the
+     ones its function takes (`publishCart(stub, eventProcessor, deadLetterQueue)` when its command takes a client: a
+     stand-in that runs in `ctx.trace.run(...)` as a real one does). With a read model of its own it runs on Postgres
+     (`bun run infra:up`): `const { app, eventProcessor } = await testInfrastructure({ db: true })` and
+     `app(<slice>(eventProcessor))`.
+     `await scenarios.when(event(Trigger, …)).then(commands(command(Cmd, …)), events(event(Trigger, …), ...appended events))` — the arriving event counts as appended.
    `given` events are handled live, never as a replay: an automation acts on them as it would on any event, so its
    state must make a second trigger harmless. Scenarios share an app, its database and its processors, and nothing is
    reset between them, so each `it(...)` mints its own ids with `Bun.randomUUIDv7()`: its own carts and items and, when
@@ -134,6 +148,15 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
    answer it). One `it(...)` per `specifications[]` entry and storyline, named with its title, and no other tests:
    none for a retry, a batch, the actor or an outside call, and no assertion a scenario does not make (see "Tests
    are the model's scenarios" in `.build-kit/CLAUDE.md`). A slice with no scenarios has no spec file.
+7. **List the slice** in its context's `index.ts` (`src/slices/<context>/index.ts`): one import and its call in the
+   context's list of slices (`publishCart(publisher, eventProcessor, deadLetterQueue)`); it has no `router`. A new
+   context: that file, its call in `src/main.ts` (one spread line in `handlers`; the first context creates `handlers`)
+   and its `router` and `statuses` in `src/slices/index.ts`. When the app has no command or no event handlers yet,
+   this slice also adds the `commandHandlers` or `eventHandlers` list to `kronos({ … })` in `src/main.ts` (each one
+   only if it is not there yet), written exactly as `.build-kit/CLAUDE.md` shows it (`handlers.map((slice) =>
+   slice.eventHandlers).flat().map((handler) => ({ ...handler, handler: pipe(handler.handler, …the wrappers…),
+   eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has no list.
+   Never a type annotation in `main.ts`.
 
 ## Done when
 

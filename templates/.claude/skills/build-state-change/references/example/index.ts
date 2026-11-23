@@ -1,11 +1,12 @@
-import type { Slice } from "#kit"
+import { mergeStatuses } from "#kit"
+import type { EventProcessor, SequencedDeadLetterQueue } from "@kronos-ts/core"
 import { SpanKind } from "@kronos-ts/otlp"
-import { addItem } from "./add-item"
+import { addItem, router as addItemRouter, statuses as addItemStatuses } from "./add-item"
 import { archiveItem } from "./archive-item"
-import { cartItems } from "./cart-items"
+import { cartItems, router as cartItemsRouter } from "./cart-items"
 import { publishCart } from "./publish-cart"
 import type { CartPublisher } from "./publish-cart/publisher"
-import { submitCart } from "./submit-cart"
+import { submitCart, router as submitCartRouter, statuses as submitCartStatuses } from "./submit-cart"
 
 // What only this context's slices use is built here, once, and handed to the slices that need it: an external
 // client, a function, a setting. The board leaves the system carts are published to open, so this stands in for it
@@ -27,11 +28,27 @@ const publisher: CartPublisher = {
     ),
 }
 
-/** The context's slices, listed explicitly: a slice that is not here does not run. */
-export const understandingEventsourcing: ReadonlyArray<Slice> = [
-  addItem,
-  cartItems,
-  archiveItem,
-  submitCart,
-  publishCart(publisher),
+/**
+ * The context's slices, listed explicitly: a slice that is not called here does not run. Each is handed exactly what
+ * it uses: core's `eventProcessor` with the log, tokens and unit of work already applied, the dead-letter queue, a
+ * client built above. Each returns its command, query and event handlers; `main.ts` wraps and runs them.
+ */
+export const understandingEventsourcing = (
+  eventProcessor: (name: string) => EventProcessor,
+  deadLetterQueue: SequencedDeadLetterQueue,
+) => [
+  addItem(),
+  cartItems(eventProcessor),
+  archiveItem(eventProcessor),
+  submitCart(),
+  publishCart(publisher, eventProcessor, deadLetterQueue),
 ]
+
+// HTTP only: the context's procedures and what each rejection answers. They need nothing from outside (a controller
+// reaches the buses through its request's Edge), so they are plain values.
+
+/** Every slice's procedures, merged: the context's router. */
+export const router = { ...addItemRouter, ...cartItemsRouter, ...submitCartRouter }
+
+/** Every slice's HTTP statuses, merged; a code two slices answer differently stops the boot. */
+export const statuses = mergeStatuses(addItemStatuses, submitCartStatuses)

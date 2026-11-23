@@ -56,7 +56,8 @@ Change a convention in `reference/` first, prove it with its specs, then sync. N
 skill's `references/` by hand.
 
 The kit (`reference/src/kit/`) holds conventions only: the result and rejection shape, the protocol-neutral
-contract errors and the HTTP statuses beside them, the handler contexts, the slice shape and `pipe`. kronos-ts, oRPC
+contract errors and the HTTP statuses beside them, the handler contexts, `drizzleHandler`, `untraced` and `pipe`. The
+wrappers every handler shares are not in it: `main.ts` writes them out. kronos-ts, oRPC
 and Drizzle are used directly, with their own types. A command whose append lost a race is answered 409 at the HTTP
 edge, and the caller sends it again (it carries its own id and lands once); an automation's processor retries it. A
 store or bus that cannot be reached is answered 503.
@@ -76,21 +77,33 @@ mode and no fallback: locally it is the same file over `bun run infra:up` (the d
 dependency that cannot be reached stops the boot. `DATABASE_URL` and `KRONOSDB_HOST` are required in `src/env.ts`.
 Commands go through KronosDB, queries are answered locally first (see the comments in `main.ts`).
 
-`src/app.ts` is the composition root: `app(resources, slices = all)`, one explicit
-`kronos({ commandHandlers, queryHandlers, eventHandlers })` call with each kind's `pipe` written out inline, innermost
-first (validation, correlation, logging, tracing; queries and event handlers also get the database). `main.ts` and the
-tests call this same function with their own resources. `src/slices/index.ts` lists the contexts (each context's `index.ts` lists its slices and wires the outside clients
-only they use), with the HTTP-only
-`router` and `statuses` beside them; they never enter `app()`. `src/app/http.ts` serves the router and takes its buses off
-the app, with the OpenAPI document at `/openapi.json` and its reference (Scalar) at `/docs`: in development, or
-with `API_DOCS=true`. Every refusal is an RFC 9457 problem document whose `type` belongs to the message that refuses
-(`/problems/add-item/cart-full`), and opens its row in the reference. Who is asking comes from `identify(request)`
-in `src/app/auth.ts`, which the app fills in (anonymous until then): `actor` and `actorType` go on the request's message, and `app.ts`
-carries them with the correlation onto the events it causes. An automation acts as itself (`actorType: "automation"`,
-its processor's name), with the user one correlation away. A command whose append lost a race is answered 409 there, recognised with core's `isConflict` also when
-the command ran on another instance; a store or bus that cannot be reached is answered 503 (`isUnavailable`).
+Slices are functions, and the composition is written out. A slice's `index.ts` exports a function of exactly what it
+uses (an outside client, the `eventProcessor` its processor is built with, the dead-letter queue) returning its
+handlers in three lists, `{ commandHandlers, queryHandlers, eventHandlers }`, an empty one for each kind it has none
+of. A context's `index.ts` exports a function returning a plain array of its slices, each called with what it uses.
+No function collects the contexts: `main.ts` builds the infrastructure, calls each context in a spread line of its own
+(`...understandingEventsourcing((name) => eventProcessor(name, eventStore, …), postgresDeadLetterQueue(pg))`, core's
+`eventProcessor` applied to the log, tokens and unit of work in place), and hands
+`kronos({ commandHandlers, queryHandlers, eventHandlers })` each kind taken out of the slices
+(`handlers.map((slice) => slice.commandHandlers).flat()`) and mapped over in place: every `handler` piped through its
+kind's wrappers, innermost first (the read-model database as `ctx.db` for queries and event handlers, validation,
+correlation, logging, tracing), and handed the log and the buses. `main.ts` has no type annotations: TypeScript
+infers everything from the handlers that exist. An empty list has no type to infer, so a kind with no slice has no
+list there, and the starter, with no context, has no `handlers` and runs `kronos({})`; the first slice of a kind adds
+its list, and the first context creates `handlers`. The infrastructure exists only there. No slice takes
+the database or puts a wrapper over its handlers for it. A slice may still put a wrapper of its own over its handlers,
+which sits inside those. HTTP needs nothing from outside, so `router` and `statuses` are
+plain values beside each function, merged per context and per app; they never enter `kronos()`. `src/app/http.ts`
+serves the router and takes its buses off the app, with the OpenAPI document at `/openapi.json` and its reference
+(Scalar) at `/docs`: in development, or with `API_DOCS=true`. Every refusal is an RFC 9457 problem document whose
+`type` belongs to the message that refuses (`/problems/add-item/cart-full`), and opens its row in the reference. Who
+is asking comes from `identify(request)` in `src/app/auth.ts`, which the app fills in (anonymous until then): `actor`
+and `actorType` go on the request's message, and `main.ts`'s `correlatingHandler` carries them with the correlation onto the events it
+causes. An automation acts as itself (`actorType: "automation"`, its processor's name), with the user one correlation
+away. A command whose append lost a race is answered 409 there, recognised with core's `isConflict` also when the
+command ran on another instance; a store or bus that cannot be reached is answered 503 (`isUnavailable`).
 
-Logging and tracing are on in the starter: `app()` wraps every handler (validation, correlation, `ctx.log`, OTLP span)
+Logging and tracing are on in the starter: `main.ts` pipes every handler through its wrappers (validation, correlation, `ctx.log`, OTLP span)
 and `main.ts` builds the console logger and, from `OTEL_EXPORTER_OTLP_ENDPOINT`, the exporter. `bun run telemetry:up`
 starts a local Grafana LGTM stack (Grafana on :3001, OTLP on :4318); see the starter's own README.
 
@@ -101,13 +114,18 @@ nothing else. What the kit itself guarantees (the HTTP edge and its problems, a 
 acting as itself, an outside call traced with the handling) is tested by the kit's own specs, in `src/app.spec.ts`
 and `src/app/`, so the starter carries them with no slices.
 
-A spec file builds ONE fixture, `fixture(testApp(slices, { db? }))`, and runs every scenario on it. `testApp`
-(`test/index.ts`) returns the same `app()` over test resources: an in-memory log recorded with a clock, a recorded
-command bus over a local one, a local query bus, and in-memory or Postgres tokens, dead letters and processing. It stops
-the app, and drops its database, after the file's last test. Scenarios share the app and nothing is reset between them,
-so each one mints its ids with `Bun.randomUUIDv7()`. Decision specs run in memory; view specs pass `{ db: true }` and
-get a fresh Postgres database (`bun run infra:up`), copied from a template named for the migrations it holds, so it is
-built once and reused across runs.
+A spec file builds ONE fixture and runs every scenario on it:
+`const { app, eventProcessor } = await testInfrastructure({ db: true })`, then
+`fixture(app(cartItems(eventProcessor)))`, or `app(a(), b())` for several slices. `testInfrastructure`
+(`test/index.ts`) is the infrastructure in test form: an in-memory log recorded with a clock, a recorded command bus
+over a local one, a local query bus, and in-memory or Postgres tokens, dead letters and unit of work;
+`app(...slices)` takes slices' outputs and writes `main.ts`'s composition out again over it: the same wrappers in the same order, and
+`kronos()`. It stops the app, and drops its database, after the
+file's last test. Scenarios share the app and nothing is reset between them, so each one mints its ids with
+`Bun.randomUUIDv7()`. A slice with tables needs `{ db: true }`, which gives a fresh Postgres database
+(`bun run infra:up`), copied from a template named for the migrations it holds, so it is built once and reused
+across runs. Without it, the wrappers are handed a database that is never connected to, so a slice without tables runs
+in memory with no Docker.
 
 ## License
 

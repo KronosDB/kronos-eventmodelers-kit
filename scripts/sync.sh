@@ -12,9 +12,22 @@ skills="$here/templates/.claude/skills"
 rm -rf "$root" && mkdir -p "$root"
 rsync -a --exclude node_modules --exclude .run --exclude bun.lock --exclude 'migrations/*' --exclude 'src/slices/*' --exclude src/examples --exclude .smoke "$ref/" "$root/"
 mkdir -p "$root/migrations" "$root/src/slices"
-# The context list, empty; the slices, router and statuses beside it are the reference's own, so they cannot drift.
-sed -e '/^import {.*} from "\.\//d' -e 's|^const contexts: Record<string, ReadonlyArray<Slice>> = {.*}$|const contexts: Record<string, ReadonlyArray<Slice>> = {}|' \
+# The reference's own src/slices/index.ts with no context: every line naming one (its import, its call, its router and
+# its statuses) goes, so the rest cannot drift.
+sed -e '/^import .* from "\.\//d' -e '/understandingEventsourcing/d' \
   "$ref/src/slices/index.ts" | cat -s > "$root/src/slices/index.ts"
+# And its src/main.ts with no context: the context's import and the `handlers` list go (from `const handlers = [` to its
+# closing `]`), and `kronos({ … })` (from `const running = kronos({` to its closing `})`) becomes `kronos({})`: an empty
+# list has no type to infer, so a kind with no slice has no list. Both blocks are found by their own first and last
+# lines, which start at the beginning of a line; anything else stays as it is.
+sed -e '/^import .* from "\.\/slices\//d' -e '/^const handlers = \[$/,/^]$/d' \
+  -e '/^const running = kronos({$/,/^})$/c\
+const running = kronos({})' \
+  "$ref/src/main.ts" > "$root/src/main.ts"
+if grep -v '^ *//' "$root/src/main.ts" | grep -qw -e handlers -e understandingEventsourcing || ! grep -qx 'const running = kronos({})' "$root/src/main.ts"; then
+  echo "sync: the starter's src/main.ts still names handlers, or has no 'const running = kronos({})': check the reference's blocks" >&2
+  exit 1
+fi
 touch "$root/migrations/.gitkeep"
 
 rm -rf "$skills"/*/references

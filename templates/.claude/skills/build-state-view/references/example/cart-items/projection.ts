@@ -1,16 +1,9 @@
-import type { EventContext, PartialProcessor } from "#kit"
-import { batched, eventHandler, eventProcessor } from "@kronos-ts/core"
+import type { EventContext } from "#kit"
+import { eventHandler } from "@kronos-ts/core"
 import { eq } from "drizzle-orm"
 import { CartCleared, ItemAdded, ItemArchived, ItemRemoved } from "../events"
 import { GetCartItems, type CartItemsUpdate } from "./query"
 import { cartItems } from "./schema"
-
-/**
- * Global order, a batch of events per transaction, no dead-letter queue: a failing handler holds the token and retries.
- * Named for what it writes: a new table means a new name, so it replays from the start.
- */
-const processor: PartialProcessor = (eventStore, tokenStore, unitOfWork) =>
-  batched(eventProcessor("cart-items", eventStore, tokenStore, unitOfWork), 100)
 
 /** The columns a subscriber sees: the view's item, nothing of the row's bookkeeping. */
 const item = {
@@ -25,7 +18,7 @@ const item = {
  * The write side: an item in, an item out, every item out. The view streams (the cart screen changes while it is
  * open: an automation archives items), so each write returns what it changed and emits it to the cart's subscribers.
  * A write that changed nothing returns nothing, so a replayed event emits nothing. Updates leave after the batch
- * commits.
+ * commits. The slice's index.ts puts them on its processor.
  */
 export const projection = [
   eventHandler(ItemAdded, async ({ payload: p }, ctx: EventContext) => {
@@ -56,5 +49,4 @@ export const projection = [
       ctx.emitUpdate(GetCartItems, (q) => q.aggregateId === p.aggregateId, { change: "removed", itemId: row.itemId } satisfies CartItemsUpdate)
     }
   }),
-].map((h) => ({ ...h, processor }))
-
+]

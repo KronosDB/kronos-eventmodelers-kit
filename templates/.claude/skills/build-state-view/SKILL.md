@@ -21,12 +21,12 @@ Inside `src/slices/<context>/<slice>/`:
 |---|---|
 | `query.ts` | `ns.query("Get<Name>", { payload, result: result({ ...the read model }, …rejections) })`; a list read model answers an array; a view that can refuse declares its `rejection(…)`s inline, as a command does. A live view also exports its update schema (`<Name>Update`) |
 | `schema.ts` | the Drizzle table(s); table name `snake_case` of the slice folder |
-| `projection.ts` | its `processor` and one `eventHandler` per INBOUND event, all on it; in a live view each write ends in `.returning(...)` and `ctx.emitUpdate`; it never calls outside the system (`.build-kit/CLAUDE.md`, "What a slice needs from outside") |
+| `projection.ts` | `export const projection = [eventHandler(…), …]`: one plain `eventHandler` per INBOUND event, and no processor (`index.ts` gives them theirs); in a live view each write ends in `.returning(...)` and `ctx.emitUpdate`; it never calls outside the system (`.build-kit/CLAUDE.md`, "What a slice needs from outside") |
 | `handler.ts` | `queryHandler`: one select, mapped to the result |
 | `state.ts` | only if the view folds the log instead of a table: every `state(...)` it loads, never in a file of its own |
 | `contract.ts` | Request (`<Query>.payload`) / Response (`<Query>.result.success`) and the `GET` procedure; a live view also its `GET …/stream` procedure |
 | `controller.ts` | `context.query(...)`, answer the read model without `ok`; a live view also its stream (`context.subscribe(...)`) |
-| `index.ts` | `export const <camelName> = { router, queryHandlers: [handle], eventHandlers: projection } satisfies Slice` |
+| `index.ts` | `export const <camelName> = (eventProcessor: (name: string) => EventProcessor) => { … }`: its processor, and `{ commandHandlers: [], queryHandlers, eventHandlers }`, each projection handler on the processor, as `references/example/cart-items/index.ts` does (step 3); beside it `export { router } from "./controller"` (and `statuses`, when the view refuses) |
 | `slice.spec.ts` | exactly the slice's scenarios: one `it(...)` per specification and storyline, against Postgres, nothing else; none when the board has none |
 
 **Live views are opt in, and the test is the view's INBOUND events.** For each one, find what appends it (the board's
@@ -53,15 +53,20 @@ screen only; the automation keeps its own. A storyline example is the last test 
    not a rejection, unless a specification says otherwise — then the rejection (code and facts) is declared in
    `query.ts`, worded in `contract.ts` (`problems = problemsOf(<Query>, {…})`), the procedure declares
    `.errors(problems.errors)`, its controller throws `refuse(call, problems, result)`, and
-   `contract.ts` exports `statuses = statusesOf(<Query>, { CODE: 404 })` (listed in `index.ts`).
+   `contract.ts` exports `statuses = statusesOf(<Query>, { CODE: 404 })` (exported again from `index.ts`).
 2. **Table.** One row per thing the read model lists, keyed so every write is absolute: insert with
    `onConflictDoNothing()` / upsert, delete by key. Never increment: an event can be delivered twice.
    Derived values (totals, counts) are computed in the query handler, not stored. A date or time column is ISO text,
    or a Drizzle `timestamp` whose `Date` is converted to and from Temporal right at the column.
-3. **Projection.** One handler per INBOUND event, each writing through `ctx.db` (typed `EventContext`). Its processor,
-   built with kronos-ts as `references/example/cart-items/projection.ts` does (`PartialProcessor` from `#kit`):
-   `batched(eventProcessor("<slice-folder>", eventStore, tokenStore, unitOfWork), 100)` — global order, no
-   dead-letter queue. Named for what it writes: a new table means a new name, so it replays from the start.
+3. **Projection.** One handler per INBOUND event, each writing through `ctx.db` (typed `EventContext`), exported as a
+   plain list. The slice's `index.ts` is a function of exactly what it uses: `eventProcessor`, core's with the log,
+   tokens and unit of work already applied. It builds its processor,
+   `const processor = batched(eventProcessor("<slice-folder>"), 100)` — global order, no dead-letter queue; named for
+   what it writes: a new table means a new name, so it replays from the start — and returns
+   `{ commandHandlers: [], queryHandlers: [handle], eventHandlers: projection.map((handler) => ({ ...handler, processor })) }`:
+   all three lists, an empty one for the kind it has none of. It never takes the database or puts a wrapper over its
+   handlers for it: `main.ts` pipes every query and event handler through `drizzleHandler` so it gets `ctx.db` in the
+   handling's transaction. `batched` and `EventProcessor` come from `@kronos-ts/core`.
    **A live view's handlers emit what they changed**, as `cart-items/projection.ts` does: every write ends in
    `.returning(...)` with the view's columns, and the handler emits each returned row with
    `ctx.emitUpdate(<Query>, (q) => q.<id> === p.<id>, update)`, the filter matching the subscribers by the query's
@@ -91,9 +96,11 @@ screen only; the automation keeps its own. A storyline example is the last test 
    whose query refuses an unknown id streams `{ type: "initial", <view>: null }` instead, and the view arrives as an
    update. The plain `GET` keeps its rejection.
 7. **Specs** (Postgres: `bun run infra:up`). ONE fixture per spec file, at the top:
-   `const scenarios = fixture(testApp([<slice>], { db: true }))`, with `fixture` from `@kronos-ts/test`, `testApp`
-   from `#test` and `<slice>` the value `index.ts` exports. `{ db: true }` gives the file a fresh database, and
-   `testApp` drops it, and stops the app, after the file's last test. Every scenario runs on that fixture and shares
+   `const { app, eventProcessor } = await testInfrastructure({ db: true })` and
+   `const scenarios = fixture(app(<slice>(eventProcessor)))`, with `fixture` from `@kronos-ts/test`,
+   `testInfrastructure` from `#test` and `<slice>` the function `index.ts` exports. `{ db: true }` gives the app a
+   fresh database (a view reads and writes tables, so it always needs one), and drops it, and stops the app, after the
+   file's last test. Every scenario runs on that fixture and shares
    its database, so each `it(...)` mints its own ids with `Bun.randomUUIDv7()` (a cart of its own, items of its own).
    One `it(...)` per specification, mapped one to one from `slice.json`:
    `await scenarios.given(...events).when(query(Q, payload)).then(result({ ok: true, ... }))`.
@@ -104,7 +111,15 @@ screen only; the automation keeps its own. A storyline example is the last test 
    tests: none the board does not have (a live view's stream is the kit's to test, not the slice's), and no
    assertion a scenario does not make (see "Tests are the model's scenarios" in `.build-kit/CLAUDE.md`). A slice with
    no scenarios has no spec file.
-8. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`; a new context: that file, and one line in `src/slices/index.ts`).
+8. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, its call in the
+   context's list of slices (`cartItems(eventProcessor)`), and its `router` (and `statuses`) in the context's merged
+   ones. A new context: that file, its call in `src/main.ts` (one spread line in `handlers`; the first context creates
+   `handlers`) and its `router` and `statuses` in `src/slices/index.ts`. When the app has no query or no event handlers yet,
+   this slice also adds the `queryHandlers` or `eventHandlers` list to `kronos({ … })` in `src/main.ts` (each one only
+   if it is not there yet), written exactly as `.build-kit/CLAUDE.md` shows them (`handlers.map((slice) => slice.queryHandlers).flat()
+   .map((handler) => ({ ...handler, handler: pipe(handler.handler, …the wrappers…), eventStore, queryBus }))`, and the
+   event handlers' with theirs): an empty list has no type to infer, so a kind with no slice has no list. Never a type
+   annotation in `main.ts`.
 9. `bun run typecheck`, then `bun test src/slices/<context>/<slice>`.
 
 ## UI Contract

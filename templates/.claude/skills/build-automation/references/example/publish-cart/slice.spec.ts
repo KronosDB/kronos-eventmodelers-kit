@@ -1,5 +1,5 @@
 import { it } from "bun:test"
-import { testApp } from "#test"
+import { testInfrastructure } from "#test"
 import { command, commands, event, events, fixture, result } from "@kronos-ts/test"
 import { CartPublished, CartSubmitted } from "../events"
 import { PublishCart } from "./command"
@@ -9,14 +9,15 @@ import type { CartPublisher } from "./publisher"
 
 // The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
 
-// Two fixtures. The command's decisions run on the command handler alone: in the whole slice the automation would act
-// on a `given` CartSubmitted, as it does in production, and the command would find the cart published already. The
-// automation runs on the whole slice.
+// Two fixtures, each on infrastructure of its own. The command's decisions run on the command handler alone: in the
+// whole slice the automation would act on a `given` CartSubmitted, as it does in production, and the command would
+// find the cart published already. The automation runs on the whole slice.
 // The external system, stood in for so the scenarios run: it runs in the trace it is handed, as a real client does,
 // and no scenario asserts on it.
 const stub: CartPublisher = { publish: (_cart, ctx) => ctx.trace.run("cart-publisher.publish", async () => {}) }
-const decisions = fixture(testApp([{ commandHandlers: [handle(stub)] }]))
-const scenarios = fixture(testApp([publishCart(stub)], { db: true }))
+const decisions = fixture((await testInfrastructure()).app({ commandHandlers: [handle(stub)], queryHandlers: [], eventHandlers: [] }))
+const { app, eventProcessor, deadLetterQueue } = await testInfrastructure()
+const scenarios = fixture(app(publishCart(stub, eventProcessor, deadLetterQueue)))
 
 // Every scenario shares the app, so each one submits a cart of its own.
 const submitted = (aggregateId: string) => ({

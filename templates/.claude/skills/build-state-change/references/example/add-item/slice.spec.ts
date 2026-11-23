@@ -1,6 +1,6 @@
 import { it } from "bun:test"
 import { rejected } from "#kit/testing"
-import { testApp } from "#test"
+import { testInfrastructure } from "#test"
 import { command, event, events, fixture, noEvents, result } from "@kronos-ts/test"
 import { CartCreated, ItemAdded } from "../events"
 import { AddItem } from "./command"
@@ -8,7 +8,8 @@ import { addItem } from "."
 
 // The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
 
-const scenarios = fixture(testApp([addItem]))
+const { app } = await testInfrastructure()
+const scenarios = fixture(app(addItem()))
 
 // Every scenario shares the app, so each one uses ids of its own.
 const item = (aggregateId: string) => ({

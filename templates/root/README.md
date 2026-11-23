@@ -15,7 +15,7 @@ bun install
 cp .env.example .env      # the dev values for infra:up; DATABASE_URL and KRONOSDB_HOST have no default
 bun run infra:up          # Postgres + KronosDB
 bun run dev               # http://localhost:3000 — /docs, /openapi.json, /health
-bun test                  # decision specs in memory; view specs need infra:up
+bun test                  # decision specs in memory; specs of slices with tables need infra:up
 ```
 
 ## The API
@@ -38,7 +38,8 @@ How your users authenticate is yours to decide, in one file: `src/app/auth.ts`. 
 session cookie or bearer token and answers `{ actor, actorType }`; until you fill it in, every request is anonymous.
 Its `signedIn` middleware is for a procedure only a signed-in caller may use (`impl.account.use(signedIn)`); anyone
 else gets the edge's 401 problem, and a 403 from a middleware of your own reads the same. To refuse a message
-however it arrives (HTTP, another instance, an automation), add a handler wrapper to `src/app.ts`. A rule
+however it arrives (HTTP, another instance, an automation), add a handler wrapper to the pipes in `src/main.ts` (and to
+their copy in `test/index.ts`). A rule
 about the data ("only the owner may…") is a rejection in the slice, from the board.
 
 ## Running it in production

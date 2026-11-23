@@ -1,27 +1,28 @@
 import { afterAll, beforeAll, expect, it } from "bun:test"
-import { correlationIdOf, type Edge, pipe, problemsOf, refuse, rejection, result, type Slice, statusesOf } from "#kit"
+import { type CommandContext, correlationIdOf, type Edge, origin, pipe, problemsOf, refuse, rejection, result, statusesOf, untraced } from "#kit"
 import {
   AppendConditionError,
   commandHandler,
   consoleLogger,
+  correlatingHandler,
   correlation,
-  inMemoryDeadLetterQueue,
   inMemoryEventStore,
   inMemorySchedulingEventStore,
-  inMemoryTokenStore,
   interceptingCommandBus,
   interceptingQueryBus,
+  kronos,
   localCommandBus,
   localQueryBus,
+  loggingHandler,
   UnavailableError,
   unitOfWork,
+  validatingHandler,
   withNamespace,
 } from "@kronos-ts/core"
 import { oc } from "@orpc/contract"
 import { openapi } from "@orpc/openapi"
 import { implement } from "@orpc/server"
 import { z } from "zod"
-import { app } from "../app"
 import { signedIn } from "./auth"
 import { CORRELATION_HEADER, serve } from "./http"
 
@@ -67,53 +68,56 @@ const contract = {
   // Only for a signed-in caller (`signedIn`): who the edge says is asking.
   whoami: oc.meta(openapi({ method: "GET", path: "/whoami" })).output(z.object({ actor: z.string() })),
 }
-const ping = {
-  router: {
-    whoami: implement(contract).$context<Edge>().whoami.use(signedIn).handler(({ context }) => ({ actor: context.actor })),
-    ping: implement(contract).$context<Edge>().ping.handler(async (call) => {
-      const answer = await call.context.send(Ping, call.input)
-      if (!answer.ok) throw refuse(call, pingProblems, answer)
-      return {}
-    }),
-    echo: implement(contract).$context<Edge>().echo.handler(async (call) => {
-      const answer = await call.context.send(Echo, call.input)
-      if (!answer.ok) throw refuse(call, echoProblems, answer)
-      return {}
-    }),
-  },
-  statuses: { ...statusesOf(Ping, { PING_SILENCED: 422 }), ...statusesOf(Echo, { PING_SILENCED: 422 }) },
-  commandHandlers: [
-    commandHandler(Ping, ({ payload }, ctx) => {
-      if (payload.pingId.startsWith("silent")) return { ok: false, rejection: "PING_SILENCED", pingId: payload.pingId }
-      // Stands in for an append that lost a race with another writer.
-      if (payload.pingId.startsWith("race")) throw new AppendConditionError("Append condition violated")
-      // Stands in for a store or bus that could not be reached.
-      if (payload.pingId.startsWith("down")) throw new UnavailableError("KronosDB could not be reached")
-      ctx.append(Pinged, payload)
-      return { ok: true }
-    }),
-    commandHandler(Echo, ({ payload }) => ({ ok: false, rejection: "PING_SILENCED", pingId: payload.pingId })),
-  ],
-} satisfies Slice
+const router = {
+  whoami: implement(contract).$context<Edge>().whoami.use(signedIn).handler(({ context }) => ({ actor: context.actor })),
+  ping: implement(contract).$context<Edge>().ping.handler(async (call) => {
+    const answer = await call.context.send(Ping, call.input)
+    if (!answer.ok) throw refuse(call, pingProblems, answer)
+    return {}
+  }),
+  echo: implement(contract).$context<Edge>().echo.handler(async (call) => {
+    const answer = await call.context.send(Echo, call.input)
+    if (!answer.ok) throw refuse(call, echoProblems, answer)
+    return {}
+  }),
+}
+const statuses = { ...statusesOf(Ping, { PING_SILENCED: 422 }), ...statusesOf(Echo, { PING_SILENCED: 422 }) }
+// The handlers a slice would return, each typed for its own message.
+const commandHandlers = [
+  commandHandler(Ping, ({ payload }, ctx: CommandContext) => {
+    if (payload.pingId.startsWith("silent")) return { ok: false, rejection: "PING_SILENCED", pingId: payload.pingId }
+    // Stands in for an append that lost a race with another writer.
+    if (payload.pingId.startsWith("race")) throw new AppendConditionError("Append condition violated")
+    // Stands in for a store or bus that could not be reached.
+    if (payload.pingId.startsWith("down")) throw new UnavailableError("KronosDB could not be reached")
+    ctx.append(Pinged, payload)
+    return { ok: true }
+  }),
+  commandHandler(Echo, ({ payload }, _ctx: CommandContext) => ({ ok: false, rejection: "PING_SILENCED", pingId: payload.pingId })),
+]
 const eventStore = pipe(inMemoryEventStore(), inMemorySchedulingEventStore)
 const commandBus = pipe(localCommandBus(unitOfWork), (b) => interceptingCommandBus(b, correlation))
 const queryBus = pipe(localQueryBus(unitOfWork), (b) => interceptingQueryBus(b, correlation))
 const log = consoleLogger({ write: () => {} })
-const running = app(
-  {
+// The app's composition for command handlers (`main.ts`), written out: only commands, and no exporter.
+const running = kronos({
+  commandHandlers: commandHandlers.map((handler) => ({
+    ...handler,
+    handler: pipe(
+      handler.handler,
+      (next) => validatingHandler(next, handler.descriptor),
+      (next) => correlatingHandler(next, origin),
+      (next) => loggingHandler(next, log),
+      (next) => untraced(next),
+    ),
     eventStore,
     commandBus,
     queryBus,
-    tokenStore: inMemoryTokenStore(),
-    deadLetterQueue: inMemoryDeadLetterQueue(),
-    processing: unitOfWork,
-    log,
-  },
-  [ping],
-)
+  })),
+})
 let server: Awaited<ReturnType<typeof serve>>
 beforeAll(async () => {
-  server = await serve(running, ping, { log, port: 0 })
+  server = await serve(running, { router, statuses }, { log, port: 0 })
 })
 afterAll(async () => {
   await server.stop()
@@ -262,7 +266,7 @@ it("answers a store or bus that could not be reached with 503 and a problem docu
 it("serves the API reference at /docs only when asked (development), and the OpenAPI document always", async () => {
   expect((await fetch(new URL("/docs", server.url))).status).toBe(404)
   expect((await fetch(new URL("/openapi.json", server.url))).status).toBe(200)
-  const withDocs = await serve(running, ping, { log, port: 0, docs: true })
+  const withDocs = await serve(running, { router, statuses }, { log, port: 0, docs: true })
   try {
     const response = await fetch(new URL("/docs", withDocs.url))
     expect(response.status).toBe(200)
@@ -286,7 +290,7 @@ it("stamps who `identify` says is asking on the request's message and its events
   }
   await post(server.url, { "x-actor": "admin" }, "claimed-1")
   expect(await actorOf("claimed-1")).toEqual({ actor: "anonymous", actorType: "anonymous" })
-  const identified = await serve(running, ping, {
+  const identified = await serve(running, { router, statuses }, {
     log,
     port: 0,
     identify: (request) =>
@@ -335,7 +339,7 @@ it("documents one refusal as one schema, its data the document as sent: type, st
 })
 
 it("answers a procedure only a signed-in caller may use with the edge's 401 problem for anyone else", async () => {
-  const identified = await serve(running, ping, {
+  const identified = await serve(running, { router, statuses }, {
     log,
     port: 0,
     identify: (request) =>

@@ -1,90 +1,196 @@
 import { afterAll } from "bun:test"
-import { pipe, type Slice } from "#kit"
+import { drizzleHandler, origin, pipe, untraced } from "#kit"
 import {
+  type App,
+  type CommandHandler,
   consoleLogger,
+  correlatingHandler,
   correlation,
+  type EventHandler,
+  eventProcessor as coreEventProcessor,
+  type EventProcessor,
   inMemoryDeadLetterQueue,
   inMemoryEventStore,
   inMemorySnapshottingEventStore,
   inMemoryTokenStore,
   interceptingCommandBus,
   interceptingQueryBus,
+  kronos,
   localCommandBus,
   localQueryBus,
+  loggingHandler,
+  messageOrigin,
+  type QueryHandler,
+  type SequencedDeadLetterQueue,
+  type UnitOfWork,
   unitOfWork,
+  validatingHandler,
 } from "@kronos-ts/core"
-import type { OtlpExporter } from "@kronos-ts/otlp"
-import { postgresDeadLetterQueue, postgresPool, postgresTokenStore, postgresUnitOfWork } from "@kronos-ts/postgres"
+import { type OtlpExporter, otlpHandler } from "@kronos-ts/otlp"
+import {
+  postgresDeadLetterQueue,
+  postgresHandler,
+  postgresPool,
+  type PostgresResource,
+  postgresTokenStore,
+  postgresUnitOfWork,
+} from "@kronos-ts/postgres"
 import { postgresAdapter } from "@kronos-ts/postgres/adapters/postgres"
 import { type AdvanceableClock, advanceableClock, recordingCommandBus, recordingEventStore } from "@kronos-ts/test"
 import { drizzle } from "drizzle-orm/postgres-js"
 import { migrate } from "drizzle-orm/postgres-js/migrator"
 import postgres from "postgres"
-import { app } from "../src/app"
 import { testEnv } from "./env"
 
+type Options = {
+  /** A fresh Postgres database for the read models, tokens and dead letters (`bun run infra:up`). */
+  readonly db?: boolean
+  /** The clock the app's tasks and deadlines read: pass your own to read the time a scenario starts at. */
+  readonly clock?: AdvanceableClock
+  /** Turns tracing on, for a spec that reads the spans. */
+  readonly exporter?: OtlpExporter
+}
+
 /**
- * The app a spec file runs its scenarios against: the same `app()` `main.ts` calls, over test resources. The log is
- * in memory and recorded, holding its deadlines against the app's clock; the command bus is recorded; the query bus is
- * the local one. So the app is one `fixture()` accepts. Build it once at the top of a spec file; it stops the app, and
- * drops its database, after the file's last test.
+ * What a spec file runs its scenarios on: the infrastructure `main.ts` builds, in test form, and `app(...slices)`,
+ * which wraps every handler the slices return as `main.ts` does and hands them to `kronos()`. The log is in memory and
+ * recorded, holding its deadlines against the app's clock; the command bus is recorded; the query bus is the local
+ * one. So the app is one `fixture()` accepts. Build it once at the top of a spec file, and call `app` once: it stops
+ * the app, and drops its database, after the file's last test.
  *
- * `db: true` puts the read models, processor tokens and dead letters on a fresh Postgres database
- * (`bun run infra:up`); without it everything is in memory and no Docker is needed. `clock` is the one the app's tasks
- * and deadlines read: pass your own to read the time a scenario starts at. `exporter` turns tracing on, for a spec
- * that reads the spans.
+ * `eventProcessor` is core's with the log, tokens and unit of work applied, and `deadLetterQueue` the one a
+ * dead-lettering processor parks in, both as `main.ts` hands them to the slices. `db: true` gives the app a fresh
+ * Postgres database (`bun run infra:up`) for the read models, which also holds the processors' tokens and dead
+ * letters. Without it the tokens and dead letters are in memory and no Docker is needed; the read-model database is
+ * then one that is never connected to, which is enough for a slice that never touches a table.
  *
  * Scenarios on one fixture share the app and the database and nothing is reset between them, so each one mints ids
  * of its own with `Bun.randomUUIDv7()`.
  *
- *   const scenarios = fixture(testApp([addItem]))
+ *   const { app, eventProcessor } = await testInfrastructure({ db: true })
+ *   const scenarios = fixture(app(cartItems(eventProcessor)))   // several slices: app(addItem(), submitCart())
  *   it("…", async () => {
  *     const aggregateId = Bun.randomUUIDv7()
- *     await scenarios.given(…).when(command(AddItem, …)).then(…)
+ *     await scenarios.given(…).when(query(GetCartItems, …)).then(…)
  *   })
  */
-export function testApp(slices: ReadonlyArray<Slice>, options: { db?: boolean; clock?: AdvanceableClock; exporter?: OtlpExporter } = {}) {
-  const opened = open(slices, options)
+export async function testInfrastructure(options: Options = {}) {
+  const database = options.db ? await freshDatabase() : unconnected()
+  const { close, ...infrastructure } = open(options, database.pg, options.db === true)
   afterAll(async () => {
-    const { running, database } = await opened
-    await running.stop()
-    await database?.drop()
+    await close()
+    await database.drop()
   })
-  return opened.then(({ running }) => running)
+  return infrastructure
 }
 
-async function open(slices: ReadonlyArray<Slice>, options: { db?: boolean; clock?: AdvanceableClock; exporter?: OtlpExporter }) {
+function open(options: Options, pg: PostgresResource, db: boolean) {
   const clock = options.clock ?? advanceableClock()
   const uow = () => unitOfWork(clock)
-  const database = options.db ? await freshDatabase() : undefined
-  const pg = database?.pg
-  const running = app(
-    {
-      eventStore: pipe(
-        inMemoryEventStore(),
-        inMemorySnapshottingEventStore,
-        (s) => recordingEventStore(s, { clock }),
-      ),
-      commandBus: pipe(
-        localCommandBus(uow),
-        (b) => interceptingCommandBus(b, correlation),
-        recordingCommandBus,
-      ),
-      queryBus: pipe(
-        localQueryBus(uow),
-        (b) => interceptingQueryBus(b, correlation),
-      ),
-      tokenStore: pg ? postgresTokenStore(pg) : inMemoryTokenStore(),
-      deadLetterQueue: pg ? postgresDeadLetterQueue(pg) : inMemoryDeadLetterQueue(),
-      processing: pg ? pipe(uow, (u) => postgresUnitOfWork(u, pg)) : uow,
-      pg,
-      log: quietLog,
-      exporter: options.exporter,
-    },
-    slices,
+  const eventStore = pipe(
+    inMemoryEventStore(),
+    inMemorySnapshottingEventStore,
+    (s) => recordingEventStore(s, { clock }),
   )
-  return { running, database }
+  const commandBus = pipe(
+    localCommandBus(uow),
+    (b) => interceptingCommandBus(b, correlation),
+    recordingCommandBus,
+  )
+  const queryBus = pipe(
+    localQueryBus(uow),
+    (b) => interceptingQueryBus(b, correlation),
+  )
+  const tokenStore = inMemoryTokenStore()
+  const deadLetterQueue: SequencedDeadLetterQueue = db ? postgresDeadLetterQueue(pg) : inMemoryDeadLetterQueue()
+  const eventProcessor = (name: string): EventProcessor =>
+    db
+      ? coreEventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(uow, pg))
+      : coreEventProcessor(name, eventStore, tokenStore, uow)
+  const running: App[] = []
+  const { exporter } = options
+  const log = quietLog
+  // `main.ts`'s composition, written out over this infrastructure: the same wrappers, in the same order.
+  const app = (
+    ...slices: ReadonlyArray<{
+      readonly commandHandlers: ReadonlyArray<CommandHandler<any, any, any>>
+      readonly queryHandlers: ReadonlyArray<QueryHandler<any, any, any>>
+      readonly eventHandlers: ReadonlyArray<EventHandler<any, any> & { readonly processor: EventProcessor }>
+    }>
+  ) => {
+    const app = kronos({
+      commandHandlers: slices
+        .map((slice) => slice.commandHandlers)
+        .flat()
+        .map((handler) => ({
+          ...handler,
+          handler: pipe(
+            handler.handler,
+            (next) => validatingHandler(next, handler.descriptor),
+            (next) => correlatingHandler(next, origin),
+            (next) => loggingHandler(next, log),
+            (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+          ),
+          eventStore,
+          commandBus,
+          queryBus,
+        })),
+      queryHandlers: slices
+        .map((slice) => slice.queryHandlers)
+        .flat()
+        .map((handler) => ({
+          ...handler,
+          handler: pipe(
+            handler.handler,
+            (next) => drizzleHandler(next),
+            (next: Handler) => postgresHandler(next, pg),
+            (next: Handler) => validatingHandler(next, handler.descriptor),
+            (next) => correlatingHandler(next, origin),
+            (next) => loggingHandler(next, log),
+            (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+          ),
+          eventStore,
+          queryBus,
+        })),
+      eventHandlers: slices
+        .map((slice) => slice.eventHandlers)
+        .flat()
+        .map((handler) => ({
+          ...handler,
+          handler: pipe(
+            handler.handler,
+            (next) => drizzleHandler(next),
+            (next: Handler) => postgresHandler(next, pg),
+            (next: Handler) => validatingHandler(next, handler.descriptor),
+            (next) =>
+              correlatingHandler(next, (m) => ({ ...messageOrigin(m), actor: handler.processor.name, actorType: "automation" })),
+            (next) => loggingHandler(next, log),
+            (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+          ),
+          eventStore,
+          commandBus,
+          queryBus,
+          // The slice built its processor with the `eventProcessor` below, over this recorded log: say so in the type,
+          // so `fixture()` accepts the app and offers `advance`.
+          processor: handler.processor as EventProcessor<UnitOfWork, typeof eventStore>,
+        })),
+    })
+    running.push(app)
+    return app
+  }
+  return {
+    app,
+    eventProcessor,
+    deadLetterQueue,
+    close: async () => {
+      for (const app of running) await app.stop()
+    },
+  }
 }
+
+// The slices' handlers arrive typed for any message and context, which `drizzleHandler`'s `Omit` cannot narrow: from it
+// out, the wrappers take any handler.
+type Handler = (message: any, context: any) => any
 
 /** Silent, unless `TEST_LOG_LEVEL` asks for the handlers' log lines. */
 const quietLog = testEnv.TEST_LOG_LEVEL ? consoleLogger({ level: testEnv.TEST_LOG_LEVEL }) : consoleLogger({ write: () => {} })
@@ -122,6 +228,15 @@ async function migratedTemplate(): Promise<string> {
   } finally {
     await admin.end()
   }
+}
+
+/**
+ * Without `db`: a read-model database built from `TEST_DATABASE_URL` and never started, so nothing connects. Every
+ * query and event handler is wrapped over it, and none that a spec without `db` runs calls `ctx.sql()`.
+ */
+function unconnected() {
+  const pg = postgresPool(postgresAdapter({ connectionString: testEnv.TEST_DATABASE_URL, clientOptions: { max: 1, onnotice: () => {} } }))
+  return { pg, drop: () => pg.close() }
 }
 
 async function freshDatabase() {

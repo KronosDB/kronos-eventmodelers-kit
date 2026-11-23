@@ -1,14 +1,20 @@
-import { both, pipe } from "#kit"
+import { both, drizzleHandler, origin, pipe, untraced } from "#kit"
 import {
   consoleLogger,
+  correlatingHandler,
   correlation,
+  eventProcessor,
   interceptingCommandBus,
+  kronos,
   interceptingQueryBus,
   jsonSerializer,
   localCommandBus,
   localFirstQueryBus,
   localQueryBus,
+  loggingHandler,
+  messageOrigin,
   unitOfWork,
+  validatingHandler,
 } from "@kronos-ts/core"
 import {
   kronosDbCommandBus,
@@ -17,13 +23,12 @@ import {
   kronosDbQueryBus,
   kronosDbSchedulingEventStore,
 } from "@kronos-ts/kronosdb"
-import { otlpCommandBus, otlpExporter, otlpLogger, otlpQueryBus } from "@kronos-ts/otlp"
-import { postgresDeadLetterQueue, postgresPool, postgresTokenStore, postgresUnitOfWork } from "@kronos-ts/postgres"
+import { otlpCommandBus, otlpExporter, otlpHandler, otlpLogger, otlpQueryBus } from "@kronos-ts/otlp"
+import { postgresDeadLetterQueue, postgresHandler, postgresPool, postgresTokenStore, postgresUnitOfWork } from "@kronos-ts/postgres"
 import { postgresAdapter } from "@kronos-ts/postgres/adapters/postgres"
 import { drizzle } from "drizzle-orm/postgres-js"
 import { migrate } from "drizzle-orm/postgres-js/migrator"
 import postgres from "postgres"
-import { app } from "./app"
 import { serve } from "./app/http"
 import { identify } from "./app/auth"
 import { env } from "./env"
@@ -80,34 +85,44 @@ const kdb = await kronosDbConnection({
 // Queries are answered locally first: every instance reads the same Postgres, so another instance would answer the
 // same rows a round trip later (KronosDB itself prefers a handler on its own node for a point-to-point query). A
 // subscription query still goes through KronosDB, which carries its updates.
-const running = app({
-  eventStore: pipe(
-    kronosDbEventStore(kdb, context),
-    (s) => kronosDbSchedulingEventStore(s, kdb, context),
-  ),
-  commandBus: pipe(
-    localCommandBus(unitOfWork),
-    (b) => kronosDbCommandBus(b, kdb, context),
-    (b) => (exporter ? otlpCommandBus(b, exporter) : b),
-    (b) => interceptingCommandBus(b, correlation),
-  ),
-  queryBus: pipe(
-    localQueryBus(unitOfWork),
-    (b) => localFirstQueryBus(kronosDbQueryBus(b, kdb, context), b),
-    (b) => (exporter ? otlpQueryBus(b, exporter) : b),
-    (b) => interceptingQueryBus(b, correlation),
-  ),
-  tokenStore: postgresTokenStore(pg),
-  deadLetterQueue: postgresDeadLetterQueue(pg),
-  // A batch's read-model writes and its token commit in one transaction.
-  processing: pipe(
-    unitOfWork,
-    (u) => postgresUnitOfWork(u, pg),
-  ),
-  pg,
-  log,
-  exporter,
-})
+const eventStore = pipe(
+  kronosDbEventStore(kdb, context),
+  (s) => kronosDbSchedulingEventStore(s, kdb, context),
+)
+const commandBus = pipe(
+  localCommandBus(unitOfWork),
+  (b) => kronosDbCommandBus(b, kdb, context),
+  (b) => (exporter ? otlpCommandBus(b, exporter) : b),
+  (b) => interceptingCommandBus(b, correlation),
+)
+const queryBus = pipe(
+  localQueryBus(unitOfWork),
+  (b) => localFirstQueryBus(kronosDbQueryBus(b, kdb, context), b),
+  (b) => (exporter ? otlpQueryBus(b, exporter) : b),
+  (b) => interceptingQueryBus(b, correlation),
+)
+
+// Every slice's handlers, one context per spread line; the first context creates the list. Each context is given
+// Kronos's `eventProcessor` with this process's stores applied (the log, tokens in Postgres, and a batch's read-model
+// writes and its token commit in one transaction), and passes it to the slices that build a processor; a slice names
+// and shapes its own.
+
+// Every handler the slices return, piped through its kind's wrappers and handed the log and the buses. The wrappers
+// are listed innermost first (a slice's own wrappers sit inside them all):
+//   drizzleHandler       the read-model database as `ctx.db`, over the handling's transaction (queries and events)
+//   postgresHandler      that transaction, as `ctx.sql()` (queries and events)
+//   validatingHandler    what goes in and comes out is checked against the descriptor
+//   correlatingHandler   what the handling births carries its correlation, causation, trace and actor (`origin`); for
+//                        an event handler, the actor is its processor: an automation acts as itself (a projection
+//                        births nothing, so only an automation's commands show it)
+//   loggingHandler       `ctx.log`, bound to the message's identity and correlation
+//   otlpHandler          a span per handling, joined to the trace the message carries, as `ctx.trace`; with no
+//                        exporter, a `ctx.trace` that records nothing (`untraced`), so code never asks if it is there
+// `otlpHandler` stamps the message, so it sits outside `correlatingHandler` and `loggingHandler`, which read it; and it
+// supplies `ctx.trace`, so it sits outside `postgresHandler`, which spans every statement on it.
+// A kind's list is written once a slice of that kind exists: an empty list has no type to infer, so a kind with no
+// slice is left out (an app with no context yet runs `kronos({})`).
+const running = kronos({})
 // Every handler is subscribed now; wait until KronosDB routes to them before taking requests.
 await kdb.start()
 const server = await serve(running, { router, statuses }, {

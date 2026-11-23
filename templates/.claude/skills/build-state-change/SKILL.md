@@ -25,12 +25,12 @@ Inside `src/slices/<context>/<slice>/`:
 | `handler.ts` | `commandHandler`: load → decide → append → result | the specs |
 | `contract.ts` | Request (`documented(<Command>.payload, {…})`, adjusted with `.omit`/`.pick`/`.extend` first) / Response, `problems = problemsOf(<Command>, {…})` (each rejection's words and its facts' docs), the oRPC procedure with `.errors(problems.errors)`, and beside its method and path `export const statuses = statusesOf(<Command>, { CODE: status })` | `commands[0]`; the refusing specs |
 | `controller.ts` | `implement(contract).$context<Edge>()`: send the command once; `throw refuse(call, problems, result)` on a rejection | |
-| `index.ts` | `export const <camelName> = { router, statuses, commandHandlers: [handle] } satisfies Slice` | |
+| `index.ts` | `export const <camelName> = () => ({ commandHandlers: [handle], queryHandlers: [], eventHandlers: [] })`, a function of exactly what the slice uses (nothing, for a decision) returning all three lists, an empty one for each kind it has none of, and beside it `export { router } from "./controller"` and `export { statuses } from "./contract"` | |
 | `slice.spec.ts` | exactly the slice's scenarios: one `it(...)` per specification and storyline, given/when/then, nothing else; none when the board has none | `specifications[]`, `storylines[]` |
 
 Outside the folder: add every event it appends to `src/slices/<context>/events.ts` if missing, and the slice to
 its context's `index.ts`. A command only an automation sends (no screen issues it) has no `contract.ts` or
-`controller.ts`, and its `index.ts` has no `router` and no `statuses`.
+`controller.ts`, and its `index.ts` exports no `router` and no `statuses`.
 
 ## Steps
 
@@ -68,9 +68,11 @@ its context's `index.ts`. A command only an automation sends (no screen issues i
    beside the route: `export const statuses = statusesOf(<Command>, { CODE: status })`, `404` for "does not exist"
    rules, `409` otherwise; it does not compile unless every rejection has exactly one.
 6. **Specs** (in memory; no Docker). ONE fixture per spec file, at the top:
-   `const scenarios = fixture(testApp([<slice>]))`, with `fixture` from `@kronos-ts/test`, `testApp` from `#test`
-   (the same `app()` `main.ts` calls, over in-memory resources; it stops the app after the file's last test) and
-   `<slice>` the value `index.ts` exports. Every scenario runs on it, one `it(...)` per specification, mapped one to
+   `const { app } = await testInfrastructure()` and `const scenarios = fixture(app(<slice>()))`, with `fixture` from
+   `@kronos-ts/test`, `testInfrastructure` from `#test` (the infrastructure `main.ts` builds, in memory, and `app`,
+   which writes out `main.ts`'s composition again over the slices it is given: every handler piped through the same
+   wrappers and handed to `kronos()`; it stops the app after the file's last test) and `<slice>` the
+   function `index.ts` exports. Every scenario runs on it, one `it(...)` per specification, mapped one to
    one from `slice.json`: `await scenarios.given(...events).when(command(Cmd, payload)).then(...)`. The spec's
    `given` events become `given(event(E, …))`, its `when` command becomes `when(command(C, …))`, its `then` events
    become `events(event(E, …), …)`, and a spec with `expectError` becomes `rejected("CODE", facts?)` from
@@ -84,7 +86,14 @@ its context's `index.ts`. A command only an automation sends (no screen issues i
    A storyline in `slice.json` adds one scenario per COMMAND beat, in a `describe` named after the storyline:
    `given` the events of every beat before it, in order; `when` the command, from the beat's fields; `then` the
    EVENT beats that follow it. Its READMODEL beats belong to the view's slice, not here.
-7. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`; a new context: that file, and one line in `src/slices/index.ts`).
+7. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, its call in the
+   context's list of slices (`addItem()`), and its `router` and `statuses` in the context's merged ones. A new context: that
+   file, its call in `src/main.ts` (one spread line in `handlers`; the first context creates `handlers`) and its `router`
+   and `statuses` in `src/slices/index.ts`. When the app has no command handlers yet, this slice also adds the
+   `commandHandlers` list to `kronos({ … })` in `src/main.ts`, written exactly as `.build-kit/CLAUDE.md` shows it (`handlers.map((slice) =>
+   slice.commandHandlers).flat().map((handler) => ({ ...handler, handler: pipe(handler.handler, …the wrappers…),
+   eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has no list.
+   Never a type annotation in `main.ts`.
 8. `bun run typecheck`, then `bun test src/slices/<context>/<slice>`.
 
 ## UI Contract

@@ -16,7 +16,7 @@ final status itself: do not call `update-slice-status`; record the outcome with
 
 | What | Command |
 |---|---|
-| Start Postgres + KronosDB | `bun run infra:up` (needed by view specs and by the app) |
+| Start Postgres + KronosDB | `bun run infra:up` (needed by the specs of a slice with tables and by the app) |
 | Typecheck | `bun run typecheck` |
 | One slice's specs | `bun test src/slices/<context>/<slice>` |
 | Migration after a `schema.ts` change | `bun run db:generate` (commit what it writes to `migrations/`) |
@@ -27,27 +27,35 @@ final status itself: do not call `update-slice-status`; record the outcome with
 
 ```
 src/kit/        the conventions slices follow, nothing more: `result`/`rejection` (command.ts), `documented`/
-                `problemsOf`/`statusesOf` (contract.ts), `refuse` (controller.ts), `CommandContext`/`QueryContext`/`EventContext`,
-                `PartialProcessor`, `Slice`, `pipe`; and testing.ts: the `rejected(code)`
-                assertion. kronos-ts, oRPC and Drizzle are used directly, with their own types
-src/app.ts      `app(resources, slices)`: the composition root, one `kronos({ commandHandlers, queryHandlers,
-                eventHandlers })` call that main.ts and the tests share. One pipe per kind of handler, written out in it
-                (validation, correlation, logging, tracing; queries and event handlers also get the database, `ctx.db`)
+                `problemsOf`/`statusesOf`/`mergeStatuses` (contract.ts), `refuse` (controller.ts),
+                `CommandContext`/`QueryContext`/`EventContext`, `drizzleHandler` (`ctx.db`), `untraced`, `pipe`; and
+                testing.ts: the `rejected(code)` assertion. kronos-ts, oRPC and Drizzle are used directly, with their
+                own types
 src/app/http.ts the HTTP edge: `serve(app, { router, statuses }, options)` (statuses, problem documents, correlation,
                 the request span)
 src/main.ts     the production app, top to bottom: KronosDB, Postgres and, when `OTEL_EXPORTER_OTLP_ENDPOINT` is
-                set, OTLP, passed to `app()`. There is no local or in-memory mode: locally it is the same file over
-                `bun run infra:up`
+                set, OTLP; then `handlers`, every context called in its own spread line (`...<context>(…)`) with
+                core's `eventProcessor` (the log, tokens and unit of work applied) and the dead-letter queue; then
+                `kronos({ … })`, a list for each kind at least one slice has, its handlers taken out of the slices
+                (`.map((slice) => slice.commandHandlers).flat()`), each `handler` piped through the wrappers its
+                kind shares (`ctx.db` for queries and event handlers, validation, correlation, logging, tracing) and
+                handed the log and the buses, written out in place. No type annotations: everything is inferred
+                from the handlers. The starter has no context, so no `handlers` and `kronos({})`. The
+                infrastructure exists only here. There is no local or in-memory mode: locally it is the same file
+                over `bun run infra:up`
 src/env.ts      every environment variable, typed, parsed once and exported as `env`. `DATABASE_URL` and
                 `KRONOSDB_HOST` are required
-test/           `testApp(slices, { db? })`: the same `app()` over in-memory (or Postgres) resources, handed to
-                `fixture()` once per spec file
+test/           `testInfrastructure({ db? })`: the same infrastructure in memory (a fresh Postgres database with
+                `db: true`), its `eventProcessor` and `deadLetterQueue`, and `app(...slices)`, which takes slices'
+                outputs and writes out `main.ts`'s composition again over them: the same wrappers and `kronos()`,
+                handed to `fixture()` once per spec file
 src/slices/
-  index.ts      every context the app runs, one line each (`slices`, and the HTTP-only `router` and `statuses`, which
-                never enter `app()`); it never lists a slice
+  index.ts      HTTP only: every context's `router` and `statuses`, a line each, which never enter `kronos()`;
+                it never lists a slice (`main.ts` calls the contexts)
   <context>/
-    index.ts    the context's slices, listed explicitly, and what only they use (an outside system's client), built
-                once and handed to the slices that need it
+    index.ts    a function returning a list of the context's slices, listed explicitly, each called with what it
+                uses, and what only they use (an outside system's client), built once and handed to the slices that
+                need it; beside it, the context's `router` and `statuses`, merged from its slices'
     events.ts   the context's namespace and EVERY event in it; the only thing slices share
     <slice>/    one folder per board slice: command.ts (with its rejections) or query.ts, state.ts (EVERY fold
                 the slice loads — its decision's and its automation's alike — never a file of its own), handler.ts,
@@ -58,12 +66,112 @@ src/slices/
 `command.ts`, `query.ts` and `contract.ts` import (`contract.ts` imports `command.ts`/`query.ts` too: they hold
 only zod, `#kit/result` and the context's `events.ts`). Never import `#kit` itself from those files.
 
-A slice's `index.ts` exports a plain object: `export const addItem = { router, statuses, commandHandlers: [handle] } satisfies Slice`,
-or, when it needs something from outside, a function of it: `export const publishCart = (publisher: CartPublisher) =>
-({ … }) satisfies Slice` (see "What a slice needs from outside"). The slice is listed in its context's `index.ts`;
-a new context gets an `index.ts` of its own (`export const <camelContext>: ReadonlyArray<Slice> = [ … ]`) and one
-import and one shorthand entry in `src/slices/index.ts`: `const contexts = { accountsLogin }`, never a quoted key (the
-key names the context's router, so it is in every operation id: `accountsLogin.signUp`).
+A slice's `index.ts` exports a function of exactly what the slice uses, returning its handlers in three lists,
+`{ commandHandlers, queryHandlers, eventHandlers }`, all three always, an empty one for each kind it has none of,
+and, beside it, its HTTP side as plain values:
+
+```ts
+export const addItem = () => ({ commandHandlers: [handle], queryHandlers: [], eventHandlers: [] })
+export { router } from "./controller"
+export { statuses } from "./contract"
+```
+
+What a slice may take, each only when it uses it, always in this order and under these names:
+- an outside system's client (see "What a slice needs from outside"): `publisher: CartPublisher`;
+- `eventProcessor: (name: string) => EventProcessor`, when it has event handlers: core's `eventProcessor` with the
+  log, tokens and unit of work already applied. The slice names and shapes its own processor with it
+  (`batched(eventProcessor("cart-items"), 100)`) and puts every event handler on it;
+- `deadLetterQueue: SequencedDeadLetterQueue`, when its processor dead-letters.
+Nothing else. A slice never takes the database and never puts a wrapper over its handlers for it: `main.ts` pipes
+every query and event handler through `drizzleHandler` so it gets `ctx.db`, in the handling's transaction, so a slice with tables returns its handlers as they
+are (`cartItems = (eventProcessor) => ({ commandHandlers: [], queryHandlers: [handle], eventHandlers: … })`). A decision takes nothing: `addItem()`. HTTP needs nothing from outside (a
+controller reaches the buses through its request's `Edge`), so `router` and `statuses` are never inside the function.
+
+The slice is called in its context's `index.ts`, which exports a function of what its slices use returning a plain
+list of them, each slice's output as it is, and the context's `router` and `statuses` merged from theirs:
+
+```ts
+export const understandingEventsourcing = (eventProcessor: (name: string) => EventProcessor, deadLetterQueue: SequencedDeadLetterQueue) =>
+  [addItem(), cartItems(eventProcessor), archiveItem(eventProcessor), submitCart(), publishCart(publisher, eventProcessor, deadLetterQueue)]
+export const router = { ...addItemRouter, ...cartItemsRouter, ...submitCartRouter }
+export const statuses = mergeStatuses(addItemStatuses, submitCartStatuses)
+```
+
+There is no function that collects the contexts. `main.ts` calls each one, in a spread line of its own in `handlers`,
+and writes out what every handler is piped through and handed. `main.ts` has no type annotations: TypeScript infers
+everything from the handlers that exist. An empty list has no type to infer, so a kind no slice has yet is left out
+of `kronos({ … })`, and an app with no context has no `handlers` and runs `kronos({})`. With every kind, it reads:
+
+```ts
+const handlers = [
+  ...understandingEventsourcing(
+    (name) => eventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(unitOfWork, pg)),
+    postgresDeadLetterQueue(pg),
+  ),
+]
+const running = kronos({
+  commandHandlers: handlers
+    .map((slice) => slice.commandHandlers)
+    .flat()
+    .map((handler) => ({
+      ...handler,
+      handler: pipe(
+        handler.handler,
+        (next) => validatingHandler(next, handler.descriptor),
+        (next) => correlatingHandler(next, origin),
+        (next) => loggingHandler(next, log),
+        (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+      ),
+      eventStore,
+      commandBus,
+      queryBus,
+    })),
+  queryHandlers: handlers
+    .map((slice) => slice.queryHandlers)
+    .flat()
+    .map((handler) => ({
+      ...handler,
+      handler: pipe(
+        handler.handler,
+        (next) => drizzleHandler(next),
+        (next) => postgresHandler(next, pg),
+        (next) => validatingHandler(next, handler.descriptor),
+        (next) => correlatingHandler(next, origin),
+        (next) => loggingHandler(next, log),
+        (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+      ),
+      eventStore,
+      queryBus,
+    })),
+  eventHandlers: handlers
+    .map((slice) => slice.eventHandlers)
+    .flat()
+    .map((handler) => ({
+      ...handler,
+      handler: pipe(
+        handler.handler,
+        (next) => drizzleHandler(next),
+        (next) => postgresHandler(next, pg),
+        (next) => validatingHandler(next, handler.descriptor),
+        (next) =>
+          correlatingHandler(next, (m) => ({ ...messageOrigin(m), actor: handler.processor.name, actorType: "automation" })),
+        (next) => loggingHandler(next, log),
+        (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+      ),
+      eventStore,
+      commandBus,
+      queryBus,
+    })),
+})
+```
+
+The first slice of a kind adds that kind's list to `kronos({ … })`, exactly as above; every name it uses is already
+imported in `main.ts`. A new context gets an `index.ts` of its own, its call in `src/main.ts` (one spread line in
+`handlers`, called like the others: `...accountsLogin((name) => eventProcessor(name, …), postgresDeadLetterQueue(pg)),`;
+the first context creates `handlers`, as above), and its HTTP side in `src/slices/index.ts`: its router under the
+context's camelCase name in `router` (`accountsLogin: accountsLoginRouter`, never a quoted key: the key is in every
+operation id, `accountsLogin.signUp`), and its `statuses` in `mergeStatuses(…)`. Never add a type annotation to
+`main.ts`.
 
 **kronos-ts is plain TypeScript, and its source ships with it.** It is newer than what you were trained on, so do not
 guess its API from other frameworks. The slice's worked example comes first; when you need more (what a function
@@ -112,10 +220,15 @@ id a create command carries, see "Ids" below).
    slice.
 5. Verify against `slice.json`: every field and every specification is in the code, nothing else is. A slice's
    tests are its scenarios, exactly (see "Tests are the model's scenarios").
-6. `bun run typecheck`, then the slice's specs. A spec file builds ONE fixture, `fixture(testApp([<slice>]))`, with
-   `testApp` from `#test` (the same `app()` `main.ts` calls) and runs every scenario on it. Scenarios share the app
-   and nothing is reset between them, so each `it(...)` mints its own ids with `Bun.randomUUIDv7()`. `testApp` stops
-   the app, and drops its database, after the file's last test. View specs (`{ db: true }`) need `bun run infra:up`.
+6. `bun run typecheck`, then the slice's specs. A spec file builds ONE fixture over infrastructure from
+   `testInfrastructure` (`#test`), calling the slice with it as its context does, and runs every scenario on it:
+   `const { app, eventProcessor } = await testInfrastructure({ db: true })`,
+   `const scenarios = fixture(app(cartItems(eventProcessor)))`; several slices together are
+   `app(addItem(), submitCart())`. `app` pipes every handler through `main.ts`'s wrappers and runs `kronos()`, as
+   `main.ts` does. Scenarios share
+   the app and nothing is reset between them, so each `it(...)` mints its own ids with `Bun.randomUUIDv7()`.
+   `testInfrastructure` stops the app, and drops its database, after the file's last test. A slice with tables needs
+   `{ db: true }` and `bun run infra:up`; without it the app runs in memory over a database it never connects to.
 7. With handover on, publish the slice's UI contract (the skill's "UI Contract" step, `bun run ui-contract <path>`).
    Commit `feat: [Slice Name]`, then record `Done` (or `Waiting` with handover, see the `ui-contract` skill). A
    task with a `Target status: <status>` line records exactly that status instead, whatever the slice.
@@ -153,8 +266,8 @@ limits. Events keep the plain mapping: they record what a decision accepted.
 
 **Validation lives in the schemas, never in a handler.** Every field's constraint (an id is `z.uuid()`, an instant
 `z.iso.datetime(...)`) is declared on the descriptor: the command's, query's or event's payload, with the type of the
-board field it comes from, also when the field is a query's id. The composition root wraps every handler in
-`validatingHandler`, which checks the payload before the handler runs and every message the handler appends or sends,
+board field it comes from, also when the field is a query's id. `main.ts` pipes every handler
+through `validatingHandler`, which checks the payload before the handler runs and every message the handler appends or sends,
 and oRPC checks the request against the same schema at the edge. So a handler never calls `parse` or `safeParse`, and
 never guards against a value its schema already refuses. A request the schema refuses is answered 400 at the edge with a
 problem document whose `errors` name each field (`pointer`) and what is wrong (`detail`), in the shape of a rejection. What stays in a handler is a business rule a specification
@@ -291,21 +404,23 @@ code cannot explain. Never narrate an event or a dispatch, never log a payload o
 
 ## What a slice needs from outside
 
-The composition root (`src/app.ts`) wraps every handler of a kind the same way: the database, validation,
-correlation, logging, tracing. What only some slices need (a mail provider, a payment provider, a partner's API)
-never goes there. It is wired in the context, as `references/example/index.ts` and `publish-cart` do:
+`main.ts` pipes every handler of a kind through the same wrappers, once, in place: the read-model database (`ctx.db`,
+for queries and event handlers), validation, correlation, logging, tracing. Everything else a
+slice uses comes in as a parameter of its function: the processor and the dead-letter queue (see "A slice's
+`index.ts`") and, what only some slices need (a mail provider, a payment provider, a partner's API), a client. It is wired in the context, as `references/example/index.ts` and `publish-cart` do:
 - the slice declares what it needs as a type in its own folder, only the calls it makes, each taking the handling's
   context last (`type CartPublisher = { publish(cart, ctx: ClientContext): Promise<void> }`, `ClientContext` from
-  `#kit`), and exports a function of it instead of an object:
-  `export const publishCart = (publisher: CartPublisher) => ({ … }) satisfies Slice`;
+  `#kit`), and its function takes it first:
+  `export const publishCart = (publisher: CartPublisher, eventProcessor: …, deadLetterQueue: …) => ({ … })`;
 - the call is made by a **command handler**, never an event handler: the command is the decision to do something in
   the outside world, so its handler calls the system and then appends the event that records it. The slice's
   `handle` becomes a function of the client (`handle(publisher)`), and passes its own `ctx`:
   `await publisher.publish(cart, ctx)`. An automation only sends the command;
 - the context's `index.ts` builds the real client once (its settings from `env`) and hands it to every slice that
-  uses it: `publishCart(publisher)`. Every call runs in a child span of the handling and carries that span's
-  `traceparent`, so a trace never stops at the edge of the system: `ctx.trace.run("cart-publisher.publish", (span) =>
-  fetch(url, { headers: { traceparent: span.traceparent }, … }), { kind: SpanKind.CLIENT })`. It logs through
+  uses it: `publishCart(publisher, eventProcessor, deadLetterQueue)`. Every call runs in a child span of the handling
+  and carries that span's `traceparent`, so a trace never stops at the edge of the system:
+  `ctx.trace.run("cart-publisher.publish", (span) => fetch(url, { headers: { traceparent: span.traceparent }, … }),
+  { kind: SpanKind.CLIENT })`. It logs through
   `ctx.log`, so its lines carry the handling's correlation. `ctx.trace` is always there (without an exporter it
   records nothing), so a client never checks for it;
 - the slice's spec hands it a stand-in that records nothing the scenarios do not assert (`{ publish: async () => {} }`
@@ -323,14 +438,14 @@ A projection never calls outside the system, and neither does an automation's ev
 an outside answer can differ (and the call would be repeated) on every replay. What the outside system says comes in
 as an event, through an automation, and the projection reads that event.
 
-A slice may also wrap its own handlers, closer to where they are used. Such a wrapper sits inside the composition
-root's: it sees the database, and its effects are traced and logged with the handling.
+A slice may also put a wrapper only it needs over its own handlers, closer to where they are used. Such a wrapper
+sits inside the ones `main.ts` adds: it sees `ctx.db`, and its effects are traced and logged with the handling.
 
 ## Who is asking
 
 Every message carries `actor` and `actorType` in its metadata, beside its correlation, causation and trace: who it
 is from, and what kind of who (`user`, `anonymous`, `automation`, `system`, or a kind the app adds). The edge stamps
-them on the request's message, and `app.ts` carries them (`origin` from `#kit`) onto everything a command's handling
+them on the request's message, and `main.ts`'s `correlatingHandler` carries them (`origin` from `#kit`) onto everything a command's handling
 births, so its events say who sent it. An automation acts as itself: what it sends carries its processor's name with
 `actorType: "automation"`, and whoever started the chain is reached through the correlation id. A chain
 nothing outside started is the `system`'s. A slice never stamps or changes them.
@@ -347,7 +462,8 @@ Once an app has decided how it authenticates, there are two places to refuse a c
   field that is "the current user"), and record the choice with `info --kind decision`; a caller who is known but
   may not do this is a `FORBIDDEN` (403) from a middleware the app adds in `auth.ts`;
 - **who may send a message, however it arrives** (HTTP, another instance, an automation): a handler wrapper in
-  `app.ts`'s pipe reading `actorOf(message.metadata)`, beside `validatingHandler`. An automation's commands arrive as
+  the pipes in `src/main.ts` (and their copy in `test/index.ts`) reading `actorOf(message.metadata)`, beside
+  `validatingHandler`. An automation's commands arrive as
   the automation's, never as the user's.
 A rule the board states about the data ("only the account's owner changes its password") is neither: it is a
 rejection in the slice's decision, like any other rule.
@@ -374,14 +490,19 @@ human", never "the agent preferred to ask".
 
 - the slice's own folder;
 - `src/slices/<context>/events.ts` (add or change events, never remove one another slice uses);
-- its context's `index.ts` (one import and one entry per slice, and the clients its slices need); for a new context,
-  that file and one line in `src/slices/index.ts`;
+- its context's `index.ts` (one import per slice, its call in the context's list of slices, its `router` and
+  `statuses` when it has them, what the context's function takes for it, and the clients its slices need);
+- for a new context, that file, its call in `src/main.ts` (one spread line in `handlers`; the first context creates
+  `handlers`), and its `router` and `statuses` in `src/slices/index.ts`;
+- for the first slice of a kind (the first command, query or event handlers), that kind's list in `kronos({ … })`
+  in `src/main.ts`, written exactly as in "The project" above: an empty list has no type to infer, so a
+  kind with no slice has no list. Nothing else in `src/main.ts`, and never a type annotation;
 - `migrations/` (only what `bun run db:generate` writes; never edit an existing migration);
 - `src/env.ts` and `.env.example`: a variable the slice needs, added to both (see "Environment");
 - for an automation, the code an earlier build wrote for the todo list it owns (a projection slice of its own): the
-  automation takes it over, and its folder, its entry in its context's `index.ts` and its table go (the migration
+  automation takes it over, and its folder, its lines in its context's `index.ts` and its table go (the migration
   `bun run db:generate` writes to drop it).
 
 Never another slice's read model, processor or read: an automation that needs a read model builds a private one in
-its own folder. Never `package.json`, the lockfile, `src/kit/`, `src/app.ts`, `src/app/`, `src/main.ts` or `test/`. If a slice seems to need one of them, it does not:
+its own folder. Never `package.json`, the lockfile, `src/kit/`, `src/app/`, `test/`, or anything else in `src/main.ts`. If a slice seems to need one of them, it does not:
 find the way within the slice, or record a `limitation` with `info`.

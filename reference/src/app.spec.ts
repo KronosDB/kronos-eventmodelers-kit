@@ -1,7 +1,7 @@
 import { expect, it } from "bun:test"
-import { type ClientContext, type CommandContext, type EventContext, type PartialProcessor, result, type Slice } from "#kit"
-import { testApp } from "#test"
-import { batched, commandHandler, eventHandler, eventProcessor, withNamespace } from "@kronos-ts/core"
+import { type ClientContext, type CommandContext, type EventContext, result } from "#kit"
+import { testInfrastructure } from "#test"
+import { batched, commandHandler, eventHandler, type EventProcessor, withNamespace } from "@kronos-ts/core"
 import { type OtlpExporter, SpanKind, spanId, type StartSpanOptions, traceId } from "@kronos-ts/otlp"
 import { command, commands, event, events, fixture } from "@kronos-ts/test"
 import { z } from "zod"
@@ -19,16 +19,17 @@ const ns = withNamespace("tracing-spec")
 const NotifyPartner = ns.command("NotifyPartner", { payload: z.object({ pingId: z.uuid() }), result: result({}) })
 const PartnerNotified = ns.event("PartnerNotified", { payload: z.object({ pingId: z.uuid() }), tags: { pingId: (p) => p.pingId } })
 // The command's handler makes the outside call, then records it.
-const notifyPartner = (partner: Partner) =>
-  ({
-    commandHandlers: [
-      commandHandler(NotifyPartner, async ({ payload: p }, ctx: CommandContext) => {
-        await partner.notify(p.pingId, ctx)
-        ctx.append(PartnerNotified, p)
-        return { ok: true }
-      }),
-    ],
-  }) satisfies Slice
+const notifyPartner = (partner: Partner) => ({
+  commandHandlers: [
+    commandHandler(NotifyPartner, async ({ payload: p }, ctx: CommandContext) => {
+      await partner.notify(p.pingId, ctx)
+      ctx.append(PartnerNotified, p)
+      return { ok: true }
+    }),
+  ],
+  queryHandlers: [],
+  eventHandlers: [],
+})
 
 // Every span the app starts, as the exporter is handed it.
 const spans: (StartSpanOptions & { traceId: string; spanId: string })[] = []
@@ -45,8 +46,9 @@ const exporter: OtlpExporter = {
   close: async () => {},
 }
 
-const traced = fixture(testApp([notifyPartner(partner)], { exporter }))
-const untraced = fixture(testApp([notifyPartner(partner)]))
+// What the app's wrappers do to every handler, with an exporter and without one: each on infrastructure of its own.
+const traced = fixture((await testInfrastructure({ exporter })).app(notifyPartner(partner)))
+const untraced = fixture((await testInfrastructure()).app(notifyPartner(partner)))
 
 it("traces an outside call as a child of the handling that makes it, and hands its traceparent on", async () => {
   const pingId = Bun.randomUUIDv7()
@@ -69,17 +71,19 @@ it("hands a client a trace without an exporter too: one that records nothing", a
 // An automation acts as itself: what it sends carries its processor's name and `actorType: "automation"`, not the
 // actor of the event it reacted to, and the chain stays one correlation. A slice never tests this; the kit does.
 const Requested = ns.event("Requested", { payload: z.object({ pingId: z.uuid() }), tags: { pingId: (p) => p.pingId } })
-const processor: PartialProcessor = (eventStore, tokenStore, unitOfWork) =>
-  batched(eventProcessor("notify-on-request", eventStore, tokenStore, unitOfWork), 100)
-const notifyOnRequest = {
-  ...notifyPartner({ notify: (_id, ctx) => ctx.trace.run("partner.notify", async () => {}) }),
-  eventHandlers: [
-    eventHandler(Requested, async ({ payload: p }, ctx: EventContext) => {
-      await ctx.send(NotifyPartner, p)
-    }),
-  ].map((h) => ({ ...h, processor })),
-} satisfies Slice
-const automated = fixture(testApp([notifyOnRequest], { db: true }))
+const notifyOnRequest = (eventProcessor: (name: string) => EventProcessor) => {
+  const processor = batched(eventProcessor("notify-on-request"), 100)
+  return {
+    ...notifyPartner({ notify: (_id, ctx) => ctx.trace.run("partner.notify", async () => {}) }),
+    eventHandlers: [
+      eventHandler(Requested, async ({ payload: p }, ctx: EventContext) => {
+        await ctx.send(NotifyPartner, p)
+      }),
+    ].map((h) => ({ ...h, processor })),
+  }
+}
+const { app, eventProcessor } = await testInfrastructure()
+const automated = fixture(app(notifyOnRequest(eventProcessor)))
 
 it("stamps what an automation sends with the automation as its actor, in the chain of whoever started it", async () => {
   const pingId = Bun.randomUUIDv7()

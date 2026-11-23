@@ -1,5 +1,5 @@
 import { it } from "bun:test"
-import { testApp } from "#test"
+import { testInfrastructure } from "#test"
 import { command, commands, event, events, fixture, noEvents, result } from "@kronos-ts/test"
 import { ItemAdded, ItemArchived, ItemRemoved, PriceChanged } from "../events"
 import { ArchiveItem } from "./command"
@@ -12,7 +12,8 @@ import { archiveItem } from "."
 const added = (aggregateId: string, itemId: string, productId: string) =>
   event(ItemAdded, { aggregateId, itemId, productId, description: "", image: "", price: 1 })
 
-const scenarios = fixture(testApp([archiveItem], { db: true }))
+const { app, eventProcessor } = await testInfrastructure({ db: true })
+const scenarios = fixture(app(archiveItem(eventProcessor)))
 
 it("archives every item of the product in the cart, and nothing else", async () => {
   const [cart, shoes, socks] = [Bun.randomUUIDv7(), Bun.randomUUIDv7(), Bun.randomUUIDv7()]

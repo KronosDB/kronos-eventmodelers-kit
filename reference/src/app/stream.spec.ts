@@ -1,7 +1,7 @@
 import { afterAll, expect, it } from "bun:test"
-import { type Edge, type EventContext, type PartialProcessor, type QueryContext, result, type Slice } from "#kit"
-import { testApp } from "#test"
-import { batched, consoleLogger, eventHandler, eventProcessor, queryHandler, withNamespace } from "@kronos-ts/core"
+import { type Edge, type EventContext, type QueryContext, result } from "#kit"
+import { testInfrastructure } from "#test"
+import { batched, consoleLogger, eventHandler, type EventProcessor, queryHandler, withNamespace } from "@kronos-ts/core"
 import { event, events, fixture } from "@kronos-ts/test"
 import { eventIterator, oc } from "@orpc/contract"
 import { openapi } from "@orpc/openapi"
@@ -18,8 +18,6 @@ const Count = z.object({ counterId: z.uuid(), count: z.number().int() })
 const GetCount = ns.query("GetCount", { payload: z.object({ counterId: z.uuid() }), result: result(Count.shape) })
 
 const counts = new Map<string, number>()
-const processor: PartialProcessor = (eventStore, tokenStore, unitOfWork) =>
-  batched(eventProcessor("stream-spec-count", eventStore, tokenStore, unitOfWork), 100)
 
 const StreamEvent = z.union([z.object({ type: z.literal("initial"), count: Count }), z.object({ type: z.literal("update"), count: Count })])
 const contract = {
@@ -28,36 +26,42 @@ const contract = {
     .input(GetCount.payload)
     .output(eventIterator(StreamEvent)),
 }
-const counter = {
-  queryHandlers: [
-    queryHandler(GetCount, ({ payload: p }, _ctx: QueryContext) => ({ ok: true, counterId: p.counterId, count: counts.get(p.counterId) ?? 0 })),
-  ],
-  eventHandlers: [
-    eventHandler(Counted, ({ payload: p }, ctx: EventContext) => {
-      counts.set(p.counterId, p.count)
-      ctx.emitUpdate(GetCount, (q) => q.counterId === p.counterId, p)
-    }),
-  ].map((h) => ({ ...h, processor })),
-  router: {
-    countStream: implement(contract)
-      .$context<Edge>()
-      .countStream.handler(async function* ({ input, context, signal }) {
-        const live = context.subscribe(GetCount, input)
-        signal?.addEventListener("abort", () => live.close())
-        try {
-          const { ok: _, ...count } = await live.initialResult
-          yield { type: "initial", count }
-          for await (const update of live.updates) yield { type: "update", count: update as z.output<typeof Count> }
-        } finally {
-          live.close()
-        }
+// The view keeps its rows in memory, so its spec needs no database.
+const counter = (eventProcessor: (name: string) => EventProcessor) => {
+  const processor = batched(eventProcessor("stream-spec-count"), 100)
+  return {
+    commandHandlers: [],
+    queryHandlers: [
+      queryHandler(GetCount, ({ payload: p }, _ctx: QueryContext) => ({ ok: true, counterId: p.counterId, count: counts.get(p.counterId) ?? 0 })),
+    ],
+    eventHandlers: [
+      eventHandler(Counted, ({ payload: p }, ctx: EventContext) => {
+        counts.set(p.counterId, p.count)
+        ctx.emitUpdate(GetCount, (q) => q.counterId === p.counterId, p)
       }),
-  },
-} satisfies Slice
+    ].map((h) => ({ ...h, processor })),
+  }
+}
+const router = {
+  countStream: implement(contract)
+    .$context<Edge>()
+    .countStream.handler(async function* ({ input, context, signal }) {
+      const live = context.subscribe(GetCount, input)
+      signal?.addEventListener("abort", () => live.close())
+      try {
+        const { ok: _, ...count } = await live.initialResult
+        yield { type: "initial", count }
+        for await (const update of live.updates) yield { type: "update", count: update as z.output<typeof Count> }
+      } finally {
+        live.close()
+      }
+    }),
+}
 
-const app = testApp([counter], { db: true })
-const scenarios = fixture(app)
-const server = serve(await app, { router: counter.router, statuses: {} }, { log: consoleLogger({ write: () => {} }), port: 0 })
+const { app, eventProcessor } = await testInfrastructure()
+const running = app(counter(eventProcessor))
+const scenarios = fixture(running)
+const server = serve(running, { router, statuses: {} }, { log: consoleLogger({ write: () => {} }), port: 0 })
 afterAll(async () => (await server).stop())
 
 it("streams a live view over HTTP: initial, then the whole view again on each change", async () => {

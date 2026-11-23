@@ -1,6 +1,6 @@
 import { it } from "bun:test"
 import { rejected } from "#kit/testing"
-import { testApp } from "#test"
+import { testInfrastructure } from "#test"
 import { advanceableClock, command, event, events, fixture, noEvents, result } from "@kronos-ts/test"
 import { SendReminder } from "./command"
 import { ReminderSent } from "./events"
@@ -11,7 +11,8 @@ import { sendReminder } from "."
 // The app's clock, shared by every scenario here and moving only by `advance`: a scenario reads the instant it starts
 // at. It moves by milliseconds: convert at that boundary, nowhere else.
 const clock = advanceableClock()
-const scenarios = fixture(testApp([sendReminder], { clock }))
+const { app } = await testInfrastructure({ clock })
+const scenarios = fixture(app(sendReminder()))
 const now = () => Temporal.Instant.fromEpochMilliseconds(clock())
 const after = (duration: Temporal.DurationLike) => Temporal.Duration.from(duration).total("milliseconds")
 

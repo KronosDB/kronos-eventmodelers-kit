@@ -1,6 +1,5 @@
-import type { Slice } from "#kit"
-import { statuses } from "./contract"
-import { router } from "./controller"
 import { handle } from "./handler"
 
-export const submitCart = { router, statuses, commandHandlers: [handle] } satisfies Slice
+export const submitCart = () => ({ commandHandlers: [handle], queryHandlers: [], eventHandlers: [] })
+export { router } from "./controller"
+export { statuses } from "./contract"

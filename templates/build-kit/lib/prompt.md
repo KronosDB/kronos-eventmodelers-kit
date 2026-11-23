@@ -58,7 +58,7 @@ This is the build trigger. Setting `InProgress` and building are one atomic step
 
 4. Invoke the matching skill and follow its instructions **completely**. Do NOT implement the slice manually.
 
-5. Run quality checks (`bun run typecheck`, then the slice's specs only: `bun test src/slices/<context>/<slice>`; a view slice needs `bun run infra:up` first).
+5. Run quality checks (`bun run typecheck`, then the slice's specs only: `bun test src/slices/<context>/<slice>`; a slice with tables (a view, or an automation with a read model of its own) needs `bun run infra:up` first).
 
 6. If checks pass, commit all changes with message: `feat: [Slice Name]`.
 
