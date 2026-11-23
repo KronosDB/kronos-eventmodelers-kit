@@ -3,6 +3,7 @@ import {
   consoleLogger,
   correlatingHandler,
   correlation,
+  deadLettering,
   eventProcessor,
   interceptingCommandBus,
   kronos,
@@ -105,12 +106,13 @@ const queryBus = pipe(
 
 // Every slice's handlers, one context per spread line; the first context creates the list. Each context is given
 // Kronos's `eventProcessor` with this process's stores applied (the log, tokens in Postgres, and a batch's read-model
-// writes and its token commit in one transaction), and passes it to the slices that build a processor; a slice names
-// and shapes its own.
+// writes and its token commit in one transaction), and Kronos's `deadLettering` with this process's dead-letter queue
+// applied (in Postgres). It passes them to the slices that build a processor; a slice names and shapes its own, and
+// gives `deadLettering` only its processor and its lanes.
 const handlers = [
   ...understandingEventsourcing(
     (name) => eventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(unitOfWork, pg)),
-    postgresDeadLetterQueue(pg),
+    (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence),
   ),
 ]
 

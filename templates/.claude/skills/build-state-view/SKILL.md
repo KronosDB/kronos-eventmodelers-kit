@@ -61,7 +61,7 @@ screen only; the automation keeps its own. A storyline example is the last test 
 3. **Projection.** One handler per INBOUND event, each writing through `ctx.db` (typed `EventContext`), exported as a
    plain list. The slice's `index.ts` is a function of exactly what it uses: `eventProcessor`, core's with the log,
    tokens and unit of work already applied. It builds its processor,
-   `const processor = batched(eventProcessor("<slice-folder>"), 100)` — global order, no dead-letter queue; named for
+   `const processor = batched(eventProcessor("<slice-folder>"), 100)` — global order, no dead-lettering; named for
    what it writes: a new table means a new name, so it replays from the start — and returns
    `{ commandHandlers: [], queryHandlers: [handle], eventHandlers: projection.map((handler) => ({ ...handler, processor })) }`:
    all three lists, an empty one for the kind it has none of. It never takes the database or puts a wrapper over its

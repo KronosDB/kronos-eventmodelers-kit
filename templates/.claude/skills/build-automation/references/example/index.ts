@@ -1,5 +1,5 @@
 import { mergeStatuses } from "#kit"
-import type { EventProcessor, SequencedDeadLetterQueue } from "@kronos-ts/core"
+import type { EventProcessor, Sequence } from "@kronos-ts/core"
 import { SpanKind } from "@kronos-ts/otlp"
 import { addItem, router as addItemRouter, statuses as addItemStatuses } from "./add-item"
 import { archiveItem } from "./archive-item"
@@ -30,18 +30,19 @@ const publisher: CartPublisher = {
 
 /**
  * The context's slices, listed explicitly: a slice that is not called here does not run. Each is handed exactly what
- * it uses: core's `eventProcessor` with the log, tokens and unit of work already applied, the dead-letter queue, a
+ * it uses: core's `eventProcessor` with the log, tokens and unit of work already applied, core's `deadLettering` with the
+ * dead-letter queue applied, a
  * client built above. Each returns its command, query and event handlers; `main.ts` wraps and runs them.
  */
 export const understandingEventsourcing = (
   eventProcessor: (name: string) => EventProcessor,
-  deadLetterQueue: SequencedDeadLetterQueue,
+  deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
 ) => [
   addItem(),
   cartItems(eventProcessor),
   archiveItem(eventProcessor),
   submitCart(),
-  publishCart(publisher, eventProcessor, deadLetterQueue),
+  publishCart(publisher, eventProcessor, deadLettering),
 ]
 
 // HTTP only: the context's procedures and what each rejection answers. They need nothing from outside (a controller

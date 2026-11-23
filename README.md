@@ -78,12 +78,13 @@ dependency that cannot be reached stops the boot. `DATABASE_URL` and `KRONOSDB_H
 Commands go through KronosDB, queries are answered locally first (see the comments in `main.ts`).
 
 Slices are functions, and the composition is written out. A slice's `index.ts` exports a function of exactly what it
-uses (an outside client, the `eventProcessor` its processor is built with, the dead-letter queue) returning its
+uses (an outside client, the `eventProcessor` its processor is built with, the `deadLettering` that parks its failures) returning its
 handlers in three lists, `{ commandHandlers, queryHandlers, eventHandlers }`, an empty one for each kind it has none
 of. A context's `index.ts` exports a function returning a plain array of its slices, each called with what it uses.
 No function collects the contexts: `main.ts` builds the infrastructure, calls each context in a spread line of its own
-(`...understandingEventsourcing((name) => eventProcessor(name, eventStore, …), postgresDeadLetterQueue(pg))`, core's
-`eventProcessor` applied to the log, tokens and unit of work in place), and hands
+(`...understandingEventsourcing((name) => eventProcessor(name, eventStore, …), (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence))`,
+core's `eventProcessor` applied to the log, tokens and unit of work, and core's `deadLettering` to the dead-letter
+queue, in place), and hands
 `kronos({ commandHandlers, queryHandlers, eventHandlers })` each kind taken out of the slices
 (`handlers.map((slice) => slice.commandHandlers).flat()`) and mapped over in place: every `handler` piped through its
 kind's wrappers, innermost first (the read-model database as `ctx.db` for queries and event handlers, validation,

@@ -6,6 +6,7 @@ import {
   consoleLogger,
   correlatingHandler,
   correlation,
+  deadLettering as coreDeadLettering,
   type EventHandler,
   eventProcessor as coreEventProcessor,
   type EventProcessor,
@@ -21,6 +22,7 @@ import {
   loggingHandler,
   messageOrigin,
   type QueryHandler,
+  type Sequence,
   type SequencedDeadLetterQueue,
   type UnitOfWork,
   unitOfWork,
@@ -58,8 +60,8 @@ type Options = {
  * one. So the app is one `fixture()` accepts. Build it once at the top of a spec file, and call `app` once: it stops
  * the app, and drops its database, after the file's last test.
  *
- * `eventProcessor` is core's with the log, tokens and unit of work applied, and `deadLetterQueue` the one a
- * dead-lettering processor parks in, both as `main.ts` hands them to the slices. `db: true` gives the app a fresh
+ * `eventProcessor` is core's with the log, tokens and unit of work applied, and `deadLettering` core's with this
+ * app's dead-letter queue applied, both as `main.ts` hands them to the slices. `db: true` gives the app a fresh
  * Postgres database (`bun run infra:up`) for the read models, which also holds the processors' tokens and dead
  * letters. Without it the tokens and dead letters are in memory and no Docker is needed; the read-model database is
  * then one that is never connected to, which is enough for a slice that never touches a table.
@@ -107,6 +109,8 @@ function open(options: Options, pg: PostgresResource, db: boolean) {
     db
       ? coreEventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(uow, pg))
       : coreEventProcessor(name, eventStore, tokenStore, uow)
+  const deadLettering = (processor: EventProcessor, sequence: Sequence): EventProcessor =>
+    coreDeadLettering(processor, deadLetterQueue, sequence)
   const running: App[] = []
   const { exporter } = options
   const log = quietLog
@@ -181,7 +185,7 @@ function open(options: Options, pg: PostgresResource, db: boolean) {
   return {
     app,
     eventProcessor,
-    deadLetterQueue,
+    deadLettering,
     close: async () => {
       for (const app of running) await app.stop()
     },

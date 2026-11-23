@@ -16,8 +16,8 @@ import type { CartPublisher } from "./publisher"
 // and no scenario asserts on it.
 const stub: CartPublisher = { publish: (_cart, ctx) => ctx.trace.run("cart-publisher.publish", async () => {}) }
 const decisions = fixture((await testInfrastructure()).app({ commandHandlers: [handle(stub)], queryHandlers: [], eventHandlers: [] }))
-const { app, eventProcessor, deadLetterQueue } = await testInfrastructure()
-const scenarios = fixture(app(publishCart(stub, eventProcessor, deadLetterQueue)))
+const { app, eventProcessor, deadLettering } = await testInfrastructure()
+const scenarios = fixture(app(publishCart(stub, eventProcessor, deadLettering)))
 
 // Every scenario shares the app, so each one submits a cart of its own.
 const submitted = (aggregateId: string) => ({
