@@ -19,7 +19,8 @@ const decisions = fixture((await testInfrastructure()).app({ commandHandlers: [h
 const { app, eventProcessor, deadLettering } = await testInfrastructure()
 const scenarios = fixture(app(publishCart(stub, eventProcessor, deadLettering)))
 
-// Every scenario shares the app, so each one submits a cart of its own.
+// Every scenario shares the app, so each one submits a cart of its own. The cart PublishCart carries: the submitted
+// cart without the time it was submitted.
 const submitted = (aggregateId: string) => ({
   aggregateId,
   orderedProducts: [{ productId: Bun.randomUUIDv7(), price: 49.9 }],
@@ -37,7 +38,7 @@ it("publishes a cart", async () => {
 it("publishes the cart when it is submitted", async () => {
   const aggregateId = Bun.randomUUIDv7()
   const cart = submitted(aggregateId)
-  const arrived = event(CartSubmitted, cart)
+  const arrived = event(CartSubmitted, { ...cart, submittedAt: "2026-01-15T10:30:00Z" })
   await scenarios
     .when(arrived)
     .then(commands(command(PublishCart, cart)), events(arrived, event(CartPublished, { aggregateId })))

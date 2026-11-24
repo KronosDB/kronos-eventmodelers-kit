@@ -121,7 +121,9 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
 4. **Automation.** `ctx.load` the state (in steps if it reads better), or select the todo list through `ctx.db`;
    when there is nothing to do, return; otherwise `ctx.send` once per item, its payload taken from the trigger's
    where the trigger carries it, and anything the command's outside call needs made (a token) derived from the
-   trigger. The automation never calls outside the system itself: its command's handler does. Never read a table
+   trigger. A generated timestamp on the command is taken from the trigger too, so a repeat sends the same value: a timestamp
+   field the trigger carries, else `Temporal.Instant.fromEpochMilliseconds(trigger.timestamp).toString()`, never `Temporal.Now`.
+   The automation never calls outside the system itself: its command's handler does. Never read a table
    through `ctx.query`:
    a query is its own task and does not see what this batch wrote.
 5. **Code an earlier build wrote for the todo list** (a projection slice of its own): this slice takes it over.

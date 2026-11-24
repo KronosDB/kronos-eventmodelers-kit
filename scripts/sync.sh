@@ -39,6 +39,8 @@ example() { # <skill> <slice folder> — copy one reference slice (plus the cont
   cp -R "$ctx/$2" "$dest/$2"
 }
 example build-state-change add-item
+# A command with a generated timestamp: the contract omits it, the controller stamps it.
+example build-state-change submit-cart
 example build-state-view cart-items
 example build-automation publish-cart
 # An automation that keeps its todo list in a read model of its own, on its own processor.

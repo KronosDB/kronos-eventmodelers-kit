@@ -18,14 +18,15 @@ const socks = () => ({ productId: Bun.randomUUIDv7(), price: 5.1 })
 it("submits the cart with its total", async () => {
   const aggregateId = Bun.randomUUIDv7()
   const orderedProducts = [shoes(), socks()]
+  const submittedAt = "2026-01-15T10:30:00Z"
   await scenarios
-    .when(command(SubmitCart, { aggregateId, orderedProducts }))
-    .then(result({ ok: true }), events(event(CartSubmitted, { aggregateId, orderedProducts, totalPrice: 55 })))
+    .when(command(SubmitCart, { aggregateId, orderedProducts, submittedAt }))
+    .then(result({ ok: true }), events(event(CartSubmitted, { aggregateId, orderedProducts, totalPrice: 55, submittedAt })))
 })
 
 it("refuses an empty cart", async () => {
   const aggregateId = Bun.randomUUIDv7()
   await scenarios
-    .when(command(SubmitCart, { aggregateId, orderedProducts: [] }))
+    .when(command(SubmitCart, { aggregateId, orderedProducts: [], submittedAt: "2026-01-15T10:30:00Z" }))
     .then(rejected("CART_EMPTY", { aggregateId }), noEvents())
 })

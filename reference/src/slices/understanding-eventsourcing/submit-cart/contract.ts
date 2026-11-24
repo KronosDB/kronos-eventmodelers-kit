@@ -5,8 +5,11 @@ import { openapi } from "@orpc/openapi"
 import { z } from "zod"
 import { SubmitCart } from "./command"
 
-/** What the caller sends: the command's payload, as is, in the API's words. */
-export const Request = documented(SubmitCart.payload, {
+/**
+ * What the caller sends: the command's payload, in the API's words, without `submittedAt`. It is generated: the
+ * controller stamps it with the time the command is created, so a client cannot leave it out or backdate it.
+ */
+export const Request = documented(SubmitCart.payload.omit({ submittedAt: true }), {
   aggregateId: { description: "The cart being submitted.", examples: ["0192f3a0-0000-7000-8000-000000000001"] },
   orderedProducts: {
     description: "The products ordered, as the customer confirmed them, each at its price.",

@@ -41,7 +41,8 @@ its context's `index.ts`. A command only an automation sends (no screen issues i
 2. **Command and its rejections.** Payload = `commands[0].fields` mapped with the type table. A command that
    creates something carries the id of what it creates (`z.uuid()`, minted by the client as a UUIDv7) even when the
    board marks it `generated` on the event or leaves it off the command: see "Ids" in `.build-kit/CLAUDE.md`, and
-   record it with `info --kind decision` when the board left it off. Its result is
+   record it with `info --kind decision` when the board left it off. A `DateTime`/`Date` field the board marks
+   `generated` stays in the payload: it is the time the command is created, stamped by the controller (step 5). Its result is
    `result({}, rejection("CODE", {...}), …)` — one `rejection` per refusing specification, written inline in the
    descriptor (there is no `rejections.ts`). Facts: the ids and values the decision saw that the caller may know.
    Types, constraints, codes and facts only: what a reader is told is written in the contract (step 5).
@@ -58,7 +59,11 @@ its context's `index.ts`. A command only an automation sends (no screen issues i
    or millisecond arithmetic. Worked example, with its specs moving the clock: `references/time/` — open every file
    when the slice has a time rule.
 5. **Contract and controller.** Request = `documented(<Command>.payload, { … })` (`.omit` what the edge fills in
-   first, never restated): every field's description and examples from the board. Response = `z.object({})`. `POST`
+   first, never restated): every field's description and examples from the board. A generated timestamp is
+   `.omit`ted (`documented(SubmitCart.payload.omit({ submittedAt: true }), { … })`) and the controller stamps it
+   with the time the command is created: `call.context.send(SubmitCart, { ...call.input, submittedAt:
+   Temporal.Now.instant().toString() })` (a `Date`: `Temporal.Now.plainDateISO().toString()`), as
+   `references/example/submit-cart/` does (open its `command.ts`, `contract.ts` and `controller.ts`); see "A generated timestamp" in `.build-kit/CLAUDE.md`. Its specs send the command with a fixed value. Response = `z.object({})`. `POST`
    at `apiEndpoint` or `/<context>/<slice>`, with `summary`, `description` and `tags: ["<Slice Title>"]` from the
    slice (see "The API documents itself" in `.build-kit/CLAUDE.md`). Each rejection is worded here:
    `export const problems = problemsOf(<Command>, { CODE: { title, detail: (f) => …, happened, causes, resolution,
@@ -106,7 +111,8 @@ then print again.
 
 ## Done when
 
-- [ ] every field of `commands[].fields` is in the payload and the Request, and nothing else is
+- [ ] every field of `commands[].fields` is in the payload and the Request, and nothing else is, except a generated
+      timestamp: in the payload, `.omit`ted from the Request, stamped by the controller with `Temporal.Now`
 - [ ] every appended event exists in `events.ts` with exactly its `slice.json` fields and tags its ids
 - [ ] every specification and storyline is an `it(...)` named with its title, and there are no other tests
 - [ ] every refusing specification is a rejection with a status in `statuses`

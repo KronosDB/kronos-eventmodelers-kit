@@ -47,7 +47,12 @@ export const PriceChanged = ns.event("PriceChanged", {
 export const OrderedProduct = z.object({ productId: z.uuid(), price: z.number() })
 
 export const CartSubmitted = ns.event("CartSubmitted", {
-  payload: z.object({ aggregateId: z.uuid(), orderedProducts: z.array(OrderedProduct), totalPrice: z.number() }),
+  payload: z.object({
+    aggregateId: z.uuid(),
+    orderedProducts: z.array(OrderedProduct),
+    totalPrice: z.number(),
+    submittedAt: z.iso.datetime({ offset: true }),
+  }),
   tags: { aggregateId: (p) => p.aggregateId },
 })
 

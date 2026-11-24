@@ -285,9 +285,21 @@ by the server". This is the one exception to "invent nothing": the created thing
 nothing else. The handler never generates an id. Sending the same command again must land once: when what it would
 record is already true, return `{ ok: true }` and append nothing.
 
+**A generated timestamp is the time the command is created.** A `DateTime` or `Date` field the board marks
+`generated` on a command is the current time as of creating the command, never a value the client sends. The
+contract `.omit`s it from the Request (a client cannot leave it out or backdate it), and the controller stamps it
+with Temporal: `call.context.send(SubmitCart, { ...call.input, submittedAt: Temporal.Now.instant().toString() })`
+(a `Date`: `Temporal.Now.plainDateISO().toString()`). The controller is the one place that reads the clock with
+`Temporal.Now`; the handler takes the value from the payload, as it does every other field. A command an automation
+sends gets its generated timestamp from the automation, which takes it from its trigger, so a repeat records the
+same value: the trigger's own field when it carries one, else the trigger's time,
+`Temporal.Instant.fromEpochMilliseconds(trigger.timestamp).toString()`. Worked example: `/build-state-change`'s
+`references/example/submit-cart/` (`command.ts`, `contract.ts`, `controller.ts`).
+
 **Time comes from the unit of work, as Temporal.** A handler's current instant is
 `Temporal.Instant.fromEpochMilliseconds(ctx.unitOfWork.now())`: a test moves it, and every message of the handling
-carries it. Never `Date.now()`, `new Date()` or `Temporal.Now` in a handler. In code, dates and times are Temporal
+carries it. Never `Date.now()`, `new Date()` or `Temporal.Now` in a handler (a controller stamping a generated
+timestamp is the one `Temporal.Now`, see above). In code, dates and times are Temporal
 values: `Instant`, `PlainDate`, `ZonedDateTime`, and `Duration` for spans ("24 hours" is
 `Temporal.Duration.from({ hours: 24 })`), never millisecond arithmetic. In events, payloads and on the wire they are
 ISO strings (the type table above), turned into Temporal where they are compared or computed:
@@ -377,7 +389,7 @@ Never invent behaviour in a description: say what the board says.
 **Contracts are inferred from the messages.** A command's Request is its payload (`<Command>.payload`); a query's
 Request is its payload and its Response what its success carries (`<Query>.result.success`, without `ok`). Where the
 API differs from the message, say so with `.omit`, `.pick` or `.extend` on it, never by writing the fields again: a
-field the edge fills in (who is asking, the server's clock) is `.omit`ted from the Request. Then the contract
+field the edge fills in (who is asking, a generated timestamp) is `.omit`ted from the Request. Then the contract
 documents it: `export const Request = documented(AddItem.payload, { … })`. A command's Response is `z.object({})`.
 
 **HTTP.** A command is `POST`, a view `GET`. The path is the element's `apiEndpoint` when the model sets one,
