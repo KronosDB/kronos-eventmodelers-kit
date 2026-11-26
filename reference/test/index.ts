@@ -54,8 +54,8 @@ type Options = {
 }
 
 /**
- * What a spec file runs its scenarios on: the infrastructure `main.ts` builds, in test form, and `app(...slices)`,
- * which wraps every handler the slices return as `main.ts` does and hands them to `kronos()`. The log is in memory and
+ * What a spec file runs its scenarios on: the infrastructure `main.ts` builds, in test form, and `app(handlers)`,
+ * which wraps every handler of a slice's (or a context's) three lists as `main.ts` does and hands them to `kronos()`. The log is in memory and
  * recorded, holding its deadlines against the app's clock; the command bus is recorded; the query bus is the local
  * one. So the app is one `fixture()` accepts. Build it once at the top of a spec file, and call `app` once: it stops
  * the app, and drops its database, after the file's last test.
@@ -70,7 +70,7 @@ type Options = {
  * of its own with `Bun.randomUUIDv7()`.
  *
  *   const { app, eventProcessor } = await testInfrastructure({ db: true })
- *   const scenarios = fixture(app(cartItems(eventProcessor)))   // several slices: app(addItem(), submitCart())
+ *   const scenarios = fixture(app(cartItems(eventProcessor)))
  *   it("…", async () => {
  *     const aggregateId = Bun.randomUUIDv7()
  *     await scenarios.given(…).when(query(GetCartItems, …)).then(…)
@@ -115,69 +115,58 @@ function open(options: Options, pg: PostgresResource, db: boolean) {
   const { exporter } = options
   const log = quietLog
   // `main.ts`'s composition, written out over this infrastructure: the same wrappers, in the same order.
-  const app = (
-    ...slices: ReadonlyArray<{
-      readonly commandHandlers: ReadonlyArray<CommandHandler<any, any, any>>
-      readonly queryHandlers: ReadonlyArray<QueryHandler<any, any, any>>
-      readonly eventHandlers: ReadonlyArray<EventHandler<any, any> & { readonly processor: EventProcessor }>
-    }>
-  ) => {
+  const app = (handlers: {
+    readonly commandHandlers: ReadonlyArray<CommandHandler<any, any, any>>
+    readonly queryHandlers: ReadonlyArray<QueryHandler<any, any, any>>
+    readonly eventHandlers: ReadonlyArray<EventHandler<any, any> & { readonly processor: EventProcessor }>
+  }) => {
     const app = kronos({
-      commandHandlers: slices
-        .map((slice) => slice.commandHandlers)
-        .flat()
-        .map((handler) => ({
-          ...handler,
-          handler: pipe(
-            handler.handler,
-            (next) => validatingHandler(next, handler.descriptor),
-            (next) => correlatingHandler(next, origin),
-            (next) => loggingHandler(next, log),
-            (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
-          ),
-          eventStore,
-          commandBus,
-          queryBus,
-        })),
-      queryHandlers: slices
-        .map((slice) => slice.queryHandlers)
-        .flat()
-        .map((handler) => ({
-          ...handler,
-          handler: pipe(
-            handler.handler,
-            (next) => drizzleHandler(next),
-            (next: Handler) => postgresHandler(next, pg),
-            (next: Handler) => validatingHandler(next, handler.descriptor),
-            (next) => correlatingHandler(next, origin),
-            (next) => loggingHandler(next, log),
-            (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
-          ),
-          eventStore,
-          queryBus,
-        })),
-      eventHandlers: slices
-        .map((slice) => slice.eventHandlers)
-        .flat()
-        .map((handler) => ({
-          ...handler,
-          handler: pipe(
-            handler.handler,
-            (next) => drizzleHandler(next),
-            (next: Handler) => postgresHandler(next, pg),
-            (next: Handler) => validatingHandler(next, handler.descriptor),
-            (next) =>
-              correlatingHandler(next, (m) => ({ ...messageOrigin(m), actor: handler.processor.name, actorType: "automation" })),
-            (next) => loggingHandler(next, log),
-            (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
-          ),
-          eventStore,
-          commandBus,
-          queryBus,
-          // The slice built its processor with the `eventProcessor` below, over this recorded log: say so in the type,
-          // so `fixture()` accepts the app and offers `advance`.
-          processor: handler.processor as EventProcessor<UnitOfWork, typeof eventStore>,
-        })),
+      commandHandlers: handlers.commandHandlers.map((handler) => ({
+        ...handler,
+        handler: pipe(
+          handler.handler,
+          (next) => validatingHandler(next, handler.descriptor),
+          (next) => correlatingHandler(next, origin),
+          (next) => loggingHandler(next, log),
+          (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+        ),
+        eventStore,
+        commandBus,
+        queryBus,
+      })),
+      queryHandlers: handlers.queryHandlers.map((handler) => ({
+        ...handler,
+        handler: pipe(
+          handler.handler,
+          (next) => drizzleHandler(next),
+          (next: Handler) => postgresHandler(next, pg),
+          (next: Handler) => validatingHandler(next, handler.descriptor),
+          (next) => correlatingHandler(next, origin),
+          (next) => loggingHandler(next, log),
+          (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+        ),
+        eventStore,
+        queryBus,
+      })),
+      eventHandlers: handlers.eventHandlers.map((handler) => ({
+        ...handler,
+        handler: pipe(
+          handler.handler,
+          (next) => drizzleHandler(next),
+          (next: Handler) => postgresHandler(next, pg),
+          (next: Handler) => validatingHandler(next, handler.descriptor),
+          (next) =>
+            correlatingHandler(next, (m) => ({ ...messageOrigin(m), actor: handler.processor.name, actorType: "automation" })),
+          (next) => loggingHandler(next, log),
+          (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+        ),
+        eventStore,
+        commandBus,
+        queryBus,
+        // The slice built its processor with the `eventProcessor` below, over this recorded log: say so in the type,
+        // so `fixture()` accepts the app and offers `advance`.
+        processor: handler.processor as EventProcessor<UnitOfWork, typeof eventStore>,
+      })),
     })
     running.push(app)
     return app

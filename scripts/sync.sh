@@ -16,16 +16,16 @@ mkdir -p "$root/migrations" "$root/src/slices"
 # its statuses) goes, so the rest cannot drift.
 sed -e '/^import .* from "\.\//d' -e '/understandingEventsourcing/d' \
   "$ref/src/slices/index.ts" | cat -s > "$root/src/slices/index.ts"
-# And its src/main.ts with no context: the context's import and the `handlers` list go (from `const handlers = [` to its
-# closing `]`), and `kronos({ … })` (from `const running = kronos({` to its closing `})`) becomes `kronos({})`: an empty
+# And its src/main.ts with no context: the context's import and its handlers go (from `const <context>Handlers = ` to
+# its closing `)`), and `kronos({ … })` (from `const running = kronos({` to its closing `})`) becomes `kronos({})`: an empty
 # list has no type to infer, so a kind with no slice has no list. Both blocks are found by their own first and last
 # lines, which start at the beginning of a line; anything else stays as it is.
-sed -e '/^import .* from "\.\/slices\//d' -e '/^const handlers = \[$/,/^]$/d' \
+sed -e '/^import .* from "\.\/slices\//d' -e '/^const [A-Za-z]*Handlers = [A-Za-z]*($/,/^)$/d' \
   -e '/^const running = kronos({$/,/^})$/c\
 const running = kronos({})' \
   "$ref/src/main.ts" > "$root/src/main.ts"
-if grep -v '^ *//' "$root/src/main.ts" | grep -qw -e handlers -e understandingEventsourcing || ! grep -qx 'const running = kronos({})' "$root/src/main.ts"; then
-  echo "sync: the starter's src/main.ts still names handlers, or has no 'const running = kronos({})': check the reference's blocks" >&2
+if grep -v '^ *//' "$root/src/main.ts" | grep -q -e 'Handlers = ' -e understandingEventsourcing || ! grep -qx 'const running = kronos({})' "$root/src/main.ts"; then
+  echo "sync: the starter's src/main.ts still names a context's handlers, or has no 'const running = kronos({})': check the reference's blocks" >&2
   exit 1
 fi
 touch "$root/migrations/.gitkeep"

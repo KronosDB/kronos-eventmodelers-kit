@@ -91,15 +91,16 @@ its context's `index.ts`. A command only an automation sends (no screen issues i
    A storyline in `slice.json` adds one scenario per COMMAND beat, in a `describe` named after the storyline:
    `given` the events of every beat before it, in order; `when` the command, from the beat's fields; `then` the
    EVENT beats that follow it. Its READMODEL beats belong to the view's slice, not here.
-7. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, its call in the
-   context's list of slices (`addItem()`), and its `router` and `statuses` in the context's merged ones. A new context: that
-   file, its call in `src/main.ts` (one spread line in `handlers`; the first context creates `handlers`) and its `router`
-   and `statuses` in `src/slices/index.ts`. When the app has no command handlers yet, this slice also adds the
-   `commandHandlers` list to `kronos({ … })` in `src/main.ts`, written exactly as `.build-kit/CLAUDE.md` shows it (`handlers.map((slice) =>
-   slice.commandHandlers).flat().map((handler) => ({ ...handler, handler: pipe(handler.handler, …the wrappers…),
-   eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has no list.
-   Never a type annotation in `main.ts`.
-8. `bun run typecheck`, then `bun test src/slices/<context>/<slice>`.
+7. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, its command handlers
+   spread into the context's `commandHandlers` (`...addItem().commandHandlers`), and its `router` and `statuses` in the
+   context's merged ones. A new context: that file; in `src/main.ts` its call into a const (`const <context>Handlers = <context>(…)`,
+   called like the others) and its lists spread into each kind's list in `kronos({ … })`; and its `router` and
+   `statuses` in `src/slices/index.ts`. When the app has no command handlers yet, this slice also adds the
+   `commandHandlers` list to `kronos({ … })` in `src/main.ts`, written exactly as `.build-kit/CLAUDE.md` shows it
+   (`[...<context>Handlers.commandHandlers].map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
+   wrappers…), eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has
+   no list. Never a type annotation in `main.ts`.
+8. `bun run typecheck`, then `bun test src/slices/<context>/<slice> src/app/composition.spec.ts`: the slice's specs, and the check that its handlers reach `kronos()`.
 
 ## UI Contract
 
@@ -111,6 +112,8 @@ then print again.
 
 ## Done when
 
+- [ ] `bun test src/app/composition.spec.ts` passes: each list the slice has is spread into its context's, and the
+      context's lists into `kronos()` in `main.ts`
 - [ ] every field of `commands[].fields` is in the payload and the Request, and nothing else is, except a generated
       timestamp: in the payload, `.omit`ted from the Request, stamped by the controller with `Temporal.Now`
 - [ ] every appended event exists in `events.ts` with exactly its `slice.json` fields and tags its ids

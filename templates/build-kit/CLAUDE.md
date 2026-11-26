@@ -18,7 +18,7 @@ final status itself: do not call `update-slice-status`; record the outcome with
 |---|---|
 | Start Postgres + KronosDB | `bun run infra:up` (needed by the specs of a slice with tables and by the app) |
 | Typecheck | `bun run typecheck` |
-| One slice's specs | `bun test src/slices/<context>/<slice>` |
+| One slice's specs, and that its handlers reach `kronos()` | `bun test src/slices/<context>/<slice> src/app/composition.spec.ts` |
 | Migration after a `schema.ts` change | `bun run db:generate` (commit what it writes to `migrations/`) |
 | Removing one table and adding another | `bun run db:generate` after the removal, then again after the addition: in one run drizzle-kit asks whether the table was renamed, and cannot be answered without a terminal |
 | Run the app | `bun run dev` (`/openapi.json`, `/health`) |
@@ -34,21 +34,21 @@ src/kit/        the conventions slices follow, nothing more: `result`/`rejection
 src/app/http.ts the HTTP edge: `serve(app, { router, statuses }, options)` (statuses, problem documents, correlation,
                 the request span)
 src/main.ts     the production app, top to bottom: KronosDB, Postgres and, when `OTEL_EXPORTER_OTLP_ENDPOINT` is
-                set, OTLP; then `handlers`, every context called in its own spread line (`...<context>(…)`) with
+                set, OTLP; then each context called once, into a const of its own (`<context>Handlers`), with
                 core's `eventProcessor` (the log, tokens and unit of work applied) and core's `deadLettering` (the
-                dead-letter queue applied); then
-                `kronos({ … })`, a list for each kind at least one slice has, its handlers taken out of the slices
-                (`.map((slice) => slice.commandHandlers).flat()`), each `handler` piped through the wrappers its
-                kind shares (`ctx.db` for queries and event handlers, validation, correlation, logging, tracing) and
-                handed the log and the buses, written out in place. No type annotations: everything is inferred
-                from the handlers. The starter has no context, so no `handlers` and `kronos({})`. The
+                dead-letter queue applied); then `kronos({ … })`, a list for each kind at least one slice has: every
+                context's list of that kind spread into one (`[...understandingEventsourcingHandlers.commandHandlers]`),
+                each `handler` piped through the wrappers its kind shares (`ctx.db` for queries and event handlers,
+                validation, correlation, logging, tracing) and handed the log and the buses, written out in place.
+                No type annotations: everything is inferred from the handlers. The starter has no context, so it
+                runs `kronos({})`. The
                 infrastructure exists only here. There is no local or in-memory mode: locally it is the same file
                 over `bun run infra:up`
 src/env.ts      every environment variable, typed, parsed once and exported as `env`. `DATABASE_URL` and
                 `KRONOSDB_HOST` are required
 test/           `testInfrastructure({ db? })`: the same infrastructure in memory (a fresh Postgres database with
-                `db: true`), its `eventProcessor` and `deadLettering`, and `app(...slices)`, which takes slices'
-                outputs and writes out `main.ts`'s composition again over them: the same wrappers and `kronos()`,
+                `db: true`), its `eventProcessor` and `deadLettering`, and `app(handlers)`, which takes a slice's
+                three lists and writes out `main.ts`'s composition again over them: the same wrappers and `kronos()`,
                 handed to `fixture()` once per spec file
 src/slices/
   index.ts      HTTP only: every context's `router` and `statuses`, a line each, which never enter `kronos()`;
@@ -90,93 +90,105 @@ every query and event handler through `drizzleHandler` so it gets `ctx.db`, in t
 are (`cartItems = (eventProcessor) => ({ commandHandlers: [], queryHandlers: [handle], eventHandlers: … })`). A decision takes nothing: `addItem()`. HTTP needs nothing from outside (a
 controller reaches the buses through its request's `Edge`), so `router` and `statuses` are never inside the function.
 
-The slice is called in its context's `index.ts`, which exports a function of what its slices use returning a plain
-list of them, each slice's output as it is, and the context's `router` and `statuses` merged from theirs:
+Every level exposes the same three lists, and each level above is their sum: a slice returns its
+`{ commandHandlers, queryHandlers, eventHandlers }`, a context returns the sum of its slices' lists, and `main.ts`
+gives `kronos()` the sum of its contexts' lists. Nothing is grouped to be taken apart again.
+
+The slice is called in its context's `index.ts`, which exports a function of what its slices use returning the three
+lists, each one its slices' lists of that kind spread into it, and the context's `router` and `statuses` merged from
+theirs. A slice is spread into every list it has handlers for, so a read model is in `queryHandlers` and in
+`eventHandlers`; a list it is missing from never runs, and nothing fails until a request reaches it. A slice that builds
+a processor is called once, into a const, so its lists share that processor; a slice that takes nothing is called
+where its list is spread:
 
 ```ts
 export const understandingEventsourcing = (
   eventProcessor: (name: string) => EventProcessor,
   deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
-) => [addItem(), cartItems(eventProcessor), archiveItem(eventProcessor), submitCart(), publishCart(publisher, eventProcessor, deadLettering)]
+) => {
+  const cart = cartItems(eventProcessor)
+  const archive = archiveItem(eventProcessor)
+  const publish = publishCart(publisher, eventProcessor, deadLettering)
+  return {
+    commandHandlers: [
+      ...addItem().commandHandlers,
+      ...archive.commandHandlers,
+      ...submitCart().commandHandlers,
+      ...publish.commandHandlers,
+    ],
+    queryHandlers: [...cart.queryHandlers],
+    eventHandlers: [...cart.eventHandlers, ...archive.eventHandlers, ...publish.eventHandlers],
+  }
+}
 export const router = { ...addItemRouter, ...cartItemsRouter, ...submitCartRouter }
 export const statuses = mergeStatuses(addItemStatuses, submitCartStatuses)
 ```
 
-There is no function that collects the contexts. `main.ts` calls each one, in a spread line of its own in `handlers`,
-and writes out what every handler is piped through and handed. `main.ts` has no type annotations: TypeScript infers
-everything from the handlers that exist. An empty list has no type to infer, so a kind no slice has yet is left out
-of `kronos({ … })`, and an app with no context has no `handlers` and runs `kronos({})`. With every kind, it reads:
+`main.ts` calls each context once, into a const of its own, and gives `kronos()` each kind as every context's list of
+that kind spread into one, writing out what every handler is piped through and handed. `main.ts` has no type
+annotations: TypeScript infers everything from the handlers that exist. An empty list has no type to infer, so a kind
+no slice has yet is left out of `kronos({ … })`, and an app with no context runs `kronos({})`. With every kind, it
+reads:
 
 ```ts
-const handlers = [
-  ...understandingEventsourcing(
-    (name) => eventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(unitOfWork, pg)),
-    (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence),
-  ),
-]
+const understandingEventsourcingHandlers = understandingEventsourcing(
+  (name) => eventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(unitOfWork, pg)),
+  (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence),
+)
 const running = kronos({
-  commandHandlers: handlers
-    .map((slice) => slice.commandHandlers)
-    .flat()
-    .map((handler) => ({
-      ...handler,
-      handler: pipe(
-        handler.handler,
-        (next) => validatingHandler(next, handler.descriptor),
-        (next) => correlatingHandler(next, origin),
-        (next) => loggingHandler(next, log),
-        (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
-      ),
-      eventStore,
-      commandBus,
-      queryBus,
-    })),
-  queryHandlers: handlers
-    .map((slice) => slice.queryHandlers)
-    .flat()
-    .map((handler) => ({
-      ...handler,
-      handler: pipe(
-        handler.handler,
-        (next) => drizzleHandler(next),
-        (next) => postgresHandler(next, pg),
-        (next) => validatingHandler(next, handler.descriptor),
-        (next) => correlatingHandler(next, origin),
-        (next) => loggingHandler(next, log),
-        (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
-      ),
-      eventStore,
-      queryBus,
-    })),
-  eventHandlers: handlers
-    .map((slice) => slice.eventHandlers)
-    .flat()
-    .map((handler) => ({
-      ...handler,
-      handler: pipe(
-        handler.handler,
-        (next) => drizzleHandler(next),
-        (next) => postgresHandler(next, pg),
-        (next) => validatingHandler(next, handler.descriptor),
-        (next) =>
-          correlatingHandler(next, (m) => ({ ...messageOrigin(m), actor: handler.processor.name, actorType: "automation" })),
-        (next) => loggingHandler(next, log),
-        (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
-      ),
-      eventStore,
-      commandBus,
-      queryBus,
-    })),
+  commandHandlers: [...understandingEventsourcingHandlers.commandHandlers].map((handler) => ({
+    ...handler,
+    handler: pipe(
+      handler.handler,
+      (next) => validatingHandler(next, handler.descriptor),
+      (next) => correlatingHandler(next, origin),
+      (next) => loggingHandler(next, log),
+      (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+    ),
+    eventStore,
+    commandBus,
+    queryBus,
+  })),
+  queryHandlers: [...understandingEventsourcingHandlers.queryHandlers].map((handler) => ({
+    ...handler,
+    handler: pipe(
+      handler.handler,
+      (next) => drizzleHandler(next),
+      (next) => postgresHandler(next, pg),
+      (next) => validatingHandler(next, handler.descriptor),
+      (next) => correlatingHandler(next, origin),
+      (next) => loggingHandler(next, log),
+      (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+    ),
+    eventStore,
+    queryBus,
+  })),
+  eventHandlers: [...understandingEventsourcingHandlers.eventHandlers].map((handler) => ({
+    ...handler,
+    handler: pipe(
+      handler.handler,
+      (next) => drizzleHandler(next),
+      (next) => postgresHandler(next, pg),
+      (next) => validatingHandler(next, handler.descriptor),
+      (next) =>
+        correlatingHandler(next, (m) => ({ ...messageOrigin(m), actor: handler.processor.name, actorType: "automation" })),
+      (next) => loggingHandler(next, log),
+      (next) => (exporter ? otlpHandler(next, exporter) : untraced(next)),
+    ),
+    eventStore,
+    commandBus,
+    queryBus,
+  })),
 })
 ```
 
 The first slice of a kind adds that kind's list to `kronos({ … })`, exactly as above; every name it uses is already
-imported in `main.ts`. A new context gets an `index.ts` of its own, its call in `src/main.ts` (one spread line in
-`handlers`, called like the others: `...accountsLogin((name) => eventProcessor(name, …), (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence)),`;
-the first context creates `handlers`, as above), and its HTTP side in `src/slices/index.ts`: its router under the
-context's camelCase name in `router` (`accountsLogin: accountsLoginRouter`, never a quoted key: the key is in every
-operation id, `accountsLogin.signUp`), and its `statuses` in `mergeStatuses(…)`. Never add a type annotation to
-`main.ts`.
+imported in `main.ts`. A new context gets an `index.ts` of its own; in `src/main.ts`, its call into a const
+(`const accountsLoginHandlers = accountsLogin((name) => eventProcessor(name, …), (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence))`)
+and one spread in each kind's list it has handlers for (`[...understandingEventsourcingHandlers.commandHandlers, ...accountsLoginHandlers.commandHandlers]`);
+and its HTTP side in `src/slices/index.ts`: its router under the context's camelCase name in `router`
+(`accountsLogin: accountsLoginRouter`, never a quoted key: the key is in every operation id, `accountsLogin.signUp`),
+and its `statuses` in `mergeStatuses(…)`. Never add a type annotation to `main.ts`.
 
 **kronos-ts is plain TypeScript, and its source ships with it.** It is newer than what you were trained on, so do not
 guess its API from other frameworks. The slice's worked example comes first; when you need more (what a function
@@ -228,8 +240,7 @@ id a create command carries, see "Ids" below).
 6. `bun run typecheck`, then the slice's specs. A spec file builds ONE fixture over infrastructure from
    `testInfrastructure` (`#test`), calling the slice with it as its context does, and runs every scenario on it:
    `const { app, eventProcessor } = await testInfrastructure({ db: true })`,
-   `const scenarios = fixture(app(cartItems(eventProcessor)))`; several slices together are
-   `app(addItem(), submitCart())`. `app` pipes every handler through `main.ts`'s wrappers and runs `kronos()`, as
+   `const scenarios = fixture(app(cartItems(eventProcessor)))`. `app` takes one slice's three lists, pipes every handler through `main.ts`'s wrappers and runs `kronos()`, as
    `main.ts` does. Scenarios share
    the app and nothing is reset between them, so each `it(...)` mints its own ids with `Bun.randomUUIDv7()`.
    `testInfrastructure` stops the app, and drops its database, after the file's last test. A slice with tables needs
@@ -507,12 +518,13 @@ human", never "the agent preferred to ask".
 
 - the slice's own folder;
 - `src/slices/<context>/events.ts` (add or change events, never remove one another slice uses);
-- its context's `index.ts` (one import per slice, its call in the context's list of slices, its `router` and
-  `statuses` when it has them, what the context's function takes for it, and the clients its slices need);
-- for a new context, that file, its call in `src/main.ts` (one spread line in `handlers`; the first context creates
-  `handlers`), and its `router` and `statuses` in `src/slices/index.ts`;
-- for the first slice of a kind (the first command, query or event handlers), that kind's list in `kronos({ … })`
-  in `src/main.ts`, written exactly as in "The project" above: an empty list has no type to infer, so a
+- its context's `index.ts` (one import per slice, its lists spread into each of the context's lists it has handlers
+  for, its `router` and `statuses` when it has them, what the context's function takes for it, and the clients its
+  slices need);
+- for a new context, that file, in `src/main.ts` its call into a const and its lists spread into each kind's list,
+  and its `router` and `statuses` in `src/slices/index.ts`;
+- for the first slice of a kind in the app (the first command, query or event handlers), that kind's list in
+  `kronos({ … })` in `src/main.ts`, written exactly as in "The project" above: an empty list has no type to infer, so a
   kind with no slice has no list. Nothing else in `src/main.ts`, and never a type annotation;
 - `migrations/` (only what `bun run db:generate` writes; never edit an existing migration);
 - `src/env.ts` and `.env.example`: a variable the slice needs, added to both (see "Environment");

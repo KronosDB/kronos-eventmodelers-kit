@@ -29,21 +29,30 @@ const publisher: CartPublisher = {
 }
 
 /**
- * The context's slices, listed explicitly: a slice that is not called here does not run. Each is handed exactly what
- * it uses: core's `eventProcessor` with the log, tokens and unit of work already applied, core's `deadLettering` with the
- * dead-letter queue applied, a
- * client built above. Each returns its command, query and event handlers; `main.ts` wraps and runs them.
+ * The context's handlers: the sum of its slices' three lists. A slice runs only if its lists are spread here, each one
+ * it has, so a slice with query and event handlers appears in both. Each slice is handed exactly what it uses: core's
+ * `eventProcessor` with the log, tokens and unit of work already applied, core's `deadLettering` with the dead-letter
+ * queue applied, a client built above. A slice that builds a processor is called once, into a const, so its lists
+ * share that processor; one that takes nothing is called where its list is spread. `main.ts` wraps and runs them.
  */
 export const understandingEventsourcing = (
   eventProcessor: (name: string) => EventProcessor,
   deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
-) => [
-  addItem(),
-  cartItems(eventProcessor),
-  archiveItem(eventProcessor),
-  submitCart(),
-  publishCart(publisher, eventProcessor, deadLettering),
-]
+) => {
+  const cart = cartItems(eventProcessor)
+  const archive = archiveItem(eventProcessor)
+  const publish = publishCart(publisher, eventProcessor, deadLettering)
+  return {
+    commandHandlers: [
+      ...addItem().commandHandlers,
+      ...archive.commandHandlers,
+      ...submitCart().commandHandlers,
+      ...publish.commandHandlers,
+    ],
+    queryHandlers: [...cart.queryHandlers],
+    eventHandlers: [...cart.eventHandlers, ...archive.eventHandlers, ...publish.eventHandlers],
+  }
+}
 
 // HTTP only: the context's procedures and what each rejection answers. They need nothing from outside (a controller
 // reaches the buses through its request's Edge), so they are plain values.

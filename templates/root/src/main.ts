@@ -103,14 +103,14 @@ const queryBus = pipe(
   (b) => interceptingQueryBus(b, correlation),
 )
 
-// Every slice's handlers, one context per spread line; the first context creates the list. Each context is given
-// Kronos's `eventProcessor` with this process's stores applied (the log, tokens in Postgres, and a batch's read-model
-// writes and its token commit in one transaction), and Kronos's `deadLettering` with this process's dead-letter queue
-// applied (in Postgres). It passes them to the slices that build a processor; a slice names and shapes its own, and
-// gives `deadLettering` only its processor and its lanes.
+// Each context's handlers, one const per context. Each context is given Kronos's `eventProcessor` with this process's
+// stores applied (the log, tokens in Postgres, and a batch's read-model writes and its token commit in one
+// transaction), and Kronos's `deadLettering` with this process's dead-letter queue applied (in Postgres). It passes
+// them to the slices that build a processor; a slice names and shapes its own, and gives `deadLettering` only its
+// processor and its lanes.
 
-// Every handler the slices return, piped through its kind's wrappers and handed the log and the buses. The wrappers
-// are listed innermost first (a slice's own wrappers sit inside them all):
+// Every context's handlers, each kind's lists spread into one, every handler piped through its kind's wrappers and
+// handed the log and the buses. The wrappers are listed innermost first (a slice's own wrappers sit inside them all):
 //   drizzleHandler       the read-model database as `ctx.db`, over the handling's transaction (queries and events)
 //   postgresHandler      that transaction, as `ctx.sql()` (queries and events)
 //   validatingHandler    what goes in and comes out is checked against the descriptor
@@ -122,8 +122,8 @@ const queryBus = pipe(
 //                        exporter, a `ctx.trace` that records nothing (`untraced`), so code never asks if it is there
 // `otlpHandler` stamps the message, so it sits outside `correlatingHandler` and `loggingHandler`, which read it; and it
 // supplies `ctx.trace`, so it sits outside `postgresHandler`, which spans every statement on it.
-// A kind's list is written once a slice of that kind exists: an empty list has no type to infer, so a kind with no
-// slice is left out (an app with no context yet runs `kronos({})`).
+// A context adds one spread to each kind's list. A kind's list is written once a slice of that kind exists: an empty
+// list has no type to infer, so a kind with no slice is left out (an app with no context yet runs `kronos({})`).
 const running = kronos({})
 // Every handler is subscribed now; wait until KronosDB routes to them before taking requests.
 await kdb.start()

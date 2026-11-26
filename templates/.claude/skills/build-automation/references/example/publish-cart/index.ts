@@ -1,10 +1,11 @@
-import { batched, concurrent, type EventProcessor, type Sequence } from "@kronos-ts/core"
+import { batched, concurrent, type EventProcessor, is, type Sequence } from "@kronos-ts/core"
+import { CartSubmitted } from "../events"
 import { automation } from "./automation"
 import { handle } from "./handler"
 import type { CartPublisher } from "./publisher"
 
 /** One lane per cart: events about the same cart are handled in order, one after another. */
-const perCart: Sequence = (e) => e.tags.find((t) => t.key === "aggregateId")?.value ?? e.identifier
+const perCart: Sequence = (e) => (is(e, CartSubmitted) ? e.payload.aggregateId : e.identifier)
 
 /**
  * An automation and the command only it sends: no contract. The command's handler calls the external system; the

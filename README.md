@@ -80,18 +80,20 @@ Commands go through KronosDB, queries are answered locally first (see the commen
 Slices are functions, and the composition is written out. A slice's `index.ts` exports a function of exactly what it
 uses (an outside client, the `eventProcessor` its processor is built with, the `deadLettering` that parks its failures) returning its
 handlers in three lists, `{ commandHandlers, queryHandlers, eventHandlers }`, an empty one for each kind it has none
-of. A context's `index.ts` exports a function returning a plain array of its slices, each called with what it uses.
-No function collects the contexts: `main.ts` builds the infrastructure, calls each context in a spread line of its own
-(`...understandingEventsourcing((name) => eventProcessor(name, eventStore, …), (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence))`,
+of. A context's `index.ts` exports a function returning the sum of its slices' lists: each of its three lists spreads
+the lists of that kind of every slice that has one (`commandHandlers: [...addItem().commandHandlers, ...publish.commandHandlers]`),
+and a slice that builds a processor is called once, into a const, so its lists share it. No function collects the
+contexts: `main.ts` builds the infrastructure, calls each context once into a const
+(`const understandingEventsourcingHandlers = understandingEventsourcing((name) => eventProcessor(name, eventStore, …), (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence))`,
 core's `eventProcessor` applied to the log, tokens and unit of work, and core's `deadLettering` to the dead-letter
-queue, in place), and hands
-`kronos({ commandHandlers, queryHandlers, eventHandlers })` each kind taken out of the slices
-(`handlers.map((slice) => slice.commandHandlers).flat()`) and mapped over in place: every `handler` piped through its
-kind's wrappers, innermost first (the read-model database as `ctx.db` for queries and event handlers, validation,
-correlation, logging, tracing), and handed the log and the buses. `main.ts` has no type annotations: TypeScript
-infers everything from the handlers that exist. An empty list has no type to infer, so a kind with no slice has no
-list there, and the starter, with no context, has no `handlers` and runs `kronos({})`; the first slice of a kind adds
-its list, and the first context creates `handlers`. The infrastructure exists only there. No slice takes
+queue, in place), and hands `kronos({ commandHandlers, queryHandlers, eventHandlers })` each kind as every context's
+list of that kind spread into one (`[...understandingEventsourcingHandlers.commandHandlers]`), mapped over in place:
+every `handler` piped through its kind's wrappers, innermost first (the read-model database as `ctx.db` for queries
+and event handlers, validation, correlation, logging, tracing), and handed the log and the buses. Nothing is grouped
+to be taken apart again: a slice, a context and the app each expose the same three lists. `main.ts` has no type
+annotations: TypeScript infers everything from the handlers that exist. An empty list has no type to infer, so a kind
+with no slice has no list there, and the starter, with no context, runs `kronos({})`; the first slice of a kind adds
+its list. The infrastructure exists only there. No slice takes
 the database or puts a wrapper over its handlers for it. A slice may still put a wrapper of its own over its handlers,
 which sits inside those. HTTP needs nothing from outside, so `router` and `statuses` are
 plain values beside each function, merged per context and per app; they never enter `kronos()`. `src/app/http.ts`
@@ -112,15 +114,15 @@ starts a local Grafana LGTM stack (Grafana on :3001, OTLP on :4318); see the sta
 
 A slice's spec file is the slice's scenarios on the board, one test each, named with the scenario's title, and
 nothing else. What the kit itself guarantees (the HTTP edge and its problems, a live view's stream, an automation
-acting as itself, an outside call traced with the handling) is tested by the kit's own specs, in `src/app.spec.ts`
+acting as itself, an outside call traced with the handling, every slice's handlers reaching `kronos()`) is tested by the kit's own specs, in `src/app.spec.ts`
 and `src/app/`, so the starter carries them with no slices.
 
 A spec file builds ONE fixture and runs every scenario on it:
 `const { app, eventProcessor } = await testInfrastructure({ db: true })`, then
-`fixture(app(cartItems(eventProcessor)))`, or `app(a(), b())` for several slices. `testInfrastructure`
+`fixture(app(cartItems(eventProcessor)))`. `testInfrastructure`
 (`test/index.ts`) is the infrastructure in test form: an in-memory log recorded with a clock, a recorded command bus
 over a local one, a local query bus, and in-memory or Postgres tokens, dead letters and unit of work;
-`app(...slices)` takes slices' outputs and writes `main.ts`'s composition out again over it: the same wrappers in the same order, and
+`app(handlers)` takes a slice's three lists and writes `main.ts`'s composition out again over them: the same wrappers in the same order, and
 `kronos()`. It stops the app, and drops its database, after the
 file's last test. Scenarios share the app and nothing is reset between them, so each one mints its ids with
 `Bun.randomUUIDv7()`. A slice with tables needs `{ db: true }`, which gives a fresh Postgres database

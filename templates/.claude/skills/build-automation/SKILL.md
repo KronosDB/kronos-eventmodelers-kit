@@ -73,10 +73,12 @@ replays the log from the start). The slice's function takes `eventProcessor`, co
 work already applied, so it says only the name, and what the processor does with its batch. A stateful automation
 runs one lane per id it acts on, lanes side by side, a failing event parked in its own lane only — `concurrent` and
 `deadLettering` take the same sequence. `deadLettering` comes in as a parameter, core's with the app's dead-letter
-queue already applied, so the slice gives it only its processor and its lanes:
+queue already applied, so the slice gives it only its processor and its lanes. The sequence reads the id from the
+payload, narrowed with `is()` so the field is typed (an event handed to a processor carries no tags); each event the
+automation reacts to gets its own `is()`, and anything else runs in a lane of its own:
 
 ```ts
-const perCart: Sequence = (e) => e.tags.find((t) => t.key === "aggregateId")?.value ?? e.identifier
+const perCart: Sequence = (e) => (is(e, CartSubmitted) ? e.payload.aggregateId : e.identifier)
 
 export const publishCart = (
   publisher: CartPublisher,
@@ -151,18 +153,22 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
    answer it). One `it(...)` per `specifications[]` entry and storyline, named with its title, and no other tests:
    none for a retry, a batch, the actor or an outside call, and no assertion a scenario does not make (see "Tests
    are the model's scenarios" in `.build-kit/CLAUDE.md`). A slice with no scenarios has no spec file.
-7. **List the slice** in its context's `index.ts` (`src/slices/<context>/index.ts`): one import and its call in the
-   context's list of slices (`publishCart(publisher, eventProcessor, deadLettering)`); it has no `router`. A new
-   context: that file, its call in `src/main.ts` (one spread line in `handlers`; the first context creates `handlers`)
-   and its `router` and `statuses` in `src/slices/index.ts`. When the app has no command or no event handlers yet,
-   this slice also adds the `commandHandlers` or `eventHandlers` list to `kronos({ … })` in `src/main.ts` (each one
-   only if it is not there yet), written exactly as `.build-kit/CLAUDE.md` shows it (`handlers.map((slice) =>
-   slice.eventHandlers).flat().map((handler) => ({ ...handler, handler: pipe(handler.handler, …the wrappers…),
-   eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has no list.
-   Never a type annotation in `main.ts`.
+7. **List the slice** in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, the slice called
+   once into a const (`const publish = publishCart(publisher, eventProcessor, deadLettering)`), and its lists spread
+   into the context's `commandHandlers` and `eventHandlers` (`...publish.commandHandlers`, `...publish.eventHandlers`:
+   both, or the automation never reacts or its command has no handler); it has no `router`. A new context: that file; in `src/main.ts` its call into a const (`const <context>Handlers = <context>(…)`,
+   called like the others) and its lists spread into each kind's list in `kronos({ … })`; and its `router` and
+   `statuses` in `src/slices/index.ts`. When
+   the app has no command or no event handlers yet, this slice also adds the `commandHandlers` or `eventHandlers` list
+   to `kronos({ … })` in `src/main.ts` (each one only if it is not there yet), written exactly as `.build-kit/CLAUDE.md`
+   shows it (`[...<context>Handlers.eventHandlers].map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
+   wrappers…), eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has
+   no list. Never a type annotation in `main.ts`.
 
 ## Done when
 
+- [ ] `bun test src/app/composition.spec.ts` passes: each list the slice has is spread into its context's, and the
+      context's lists into `kronos()` in `main.ts`
 - [ ] the automation reacts to exactly its trigger and sends exactly its command, once per item
 - [ ] its todo list is its own: folded in `state.ts`, or a private read model in its own folder on its own processor
 - [ ] every event a state folds carries the tags its query asks for

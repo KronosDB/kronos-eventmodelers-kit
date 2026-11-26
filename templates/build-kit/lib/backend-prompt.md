@@ -32,7 +32,7 @@ You work within **exactly ONE context at a time** — the one named in `.build-k
 11. slice is only 'Done' if business logic is implemented as defined in the JSON, APIs are implemented, all scenarios in  JSON are implemented in code and it
     fulfills the slice.json. There must be no specification in json, that has no equivalent in code.
 12. Only when `handover` is on (the task's `Handover: on` line), invoke the `ui-contract` skill for STATE_VIEW / STATE_CHANGE slices; with handover off skip this step (publishes the UI Contract section to the slice's feedback-lane markdown node)
-13. Run quality checks: `bun run typecheck`, then `bun test src/slices/<context>/<slice>` (a slice with tables, a view or an automation with a read model of its own, needs `bun run infra:up` first). It is enough to run the slice's specs; do not run all tests.
+13. Run quality checks: `bun run typecheck`, then `bun test src/slices/<context>/<slice> src/app/composition.spec.ts` (a slice with tables, a view or an automation with a read model of its own, needs `bun run infra:up` first). It is enough to run the slice's specs and the composition check; do not run all tests.
 15. If checks pass, commit ALL changes with message: `feat: [Slice Name]` and merge back to main as FF merge ( update
     first )
 16. Record the outcome with `npx @eventmodelers/cli slice-status Done` (or `<status>` when the task has a `Target status: <status>` line — record exactly that, it overrides everything below) — not by editing index.json, and do not call `update-slice-status`: the run loop pushes the status to the board when your turn ends. For STATE_VIEW/STATE_CHANGE slices when `handover` is enabled the status to record is `Waiting`, not `Done` — see the `ui-contract` skill, Step 4. A slice you could not finish needs no status: leave it as it is and the run loop discards the attempt.
@@ -100,7 +100,7 @@ Only update AGENTS.md if you have **genuinely reusable knowledge** that would he
 
 - ALL commits must pass your project's quality checks (typecheck, lint, test)
 - run `bun run typecheck`
-- run the slice's specs: `bun test src/slices/<context>/<slice>`
+- run the slice's specs and the composition check: `bun test src/slices/<context>/<slice> src/app/composition.spec.ts`
 - Do NOT commit broken code
 - Keep changes focused and minimal
 - Follow existing code patterns
