@@ -1,11 +1,11 @@
 import type { EventContext, PartialProcessor } from "#kit"
-import { batched, concurrent, deadLettering, eventHandler, eventProcessor, type Sequence } from "@kronos-ts/core"
+import { batched, concurrent, deadLettering, eventHandler, eventProcessor, is, type Sequence } from "@kronos-ts/core"
 import { CartSubmitted } from "../events"
 import { PublishCart } from "./command"
 import { Publication } from "./state"
 
 /** One lane per cart: events about the same cart are handled in order, one after another. */
-const perCart: Sequence = (e) => (e.payload as { aggregateId?: string }).aggregateId ?? e.identifier
+const perCart: Sequence = (e) => (is(e, CartSubmitted) ? e.payload.aggregateId : e.identifier)
 
 /**
  * A submitted cart is published. The board's todo list ("Submitted Cart Data") is this slice's state: folded per cart
