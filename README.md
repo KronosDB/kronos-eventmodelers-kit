@@ -63,10 +63,10 @@ store or bus that cannot be reached is answered 503.
 
 ## Versions
 
-kronos-ts from npm: core 0.12.0 (`isConflict`, `isNoHandler`, `isUnavailable`, the typed `App`, every query declares its result, and `validatingHandler` checks every answer against it),
-kronosdb 0.13.5, postgres 0.21.5, otlp 0.7.7 and `@kronos-ts/test` 0.9.3 (`fixture(app)`, `given` handled live). KronosDB 0.16+; 0.16.0 in
+kronos-ts from npm: core 0.13.0 (`isConflict`, `isNoHandler`, `isUnavailable`, the typed `App`, every query declares its result, and `validatingHandler` checks every answer against it),
+kronosdb 0.14.0 (appends retried through a failover), postgres 0.22.0 (postgres.js `^3.4.9 || ^4.1.1`), otlp 0.7.8 and `@kronos-ts/test` 0.10.0 (`fixture(app)`, `given` handled live). KronosDB 0.17+; 0.17.0 in
 docker-compose, beside Postgres 18.
-oRPC 2.0.0-beta.51, Drizzle 0.45, Bun 1.4.4 (the Dockerfile's image). The reference and the starter name the same versions.
+oRPC 2.0.0-beta.53, Drizzle 0.45, Bun 1.4.5 (the Dockerfile's image). The reference and the starter name the same versions.
 
 ## The app
 

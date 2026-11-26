@@ -70,10 +70,11 @@ Inside `src/slices/<context>/<slice>/`:
 
 Each slice builds its own, with kronos-ts directly, typed `PartialProcessor` from `#kit`, and named after the slice
 folder (a new name replays the log from the start). A stateful automation runs one lane per id it acts on, lanes side
-by side, a failing event parked in its own lane only — `concurrent` and `deadLettering` take the same sequence:
+by side, a failing event parked in its own lane only — `concurrent` and `deadLettering` take the same sequence, read
+from the payload (tags are the store's index; an event handed to a processor carries none):
 
 ```ts
-const perCart: Sequence = (e) => e.tags.find((t) => t.key === "aggregateId")?.value ?? e.identifier
+const perCart: Sequence = (e) => (e.payload as { aggregateId?: string }).aggregateId ?? e.identifier
 
 const processor: PartialProcessor = (eventStore, tokenStore, unitOfWork, deadLetterQueue) =>
   deadLettering(

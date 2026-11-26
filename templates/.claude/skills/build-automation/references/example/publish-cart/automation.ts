@@ -5,7 +5,7 @@ import { PublishCart } from "./command"
 import { Publication } from "./state"
 
 /** One lane per cart: events about the same cart are handled in order, one after another. */
-const perCart: Sequence = (e) => e.tags.find((t) => t.key === "aggregateId")?.value ?? e.identifier
+const perCart: Sequence = (e) => (e.payload as { aggregateId?: string }).aggregateId ?? e.identifier
 
 /**
  * A submitted cart is published. The board's todo list ("Submitted Cart Data") is this slice's state: folded per cart

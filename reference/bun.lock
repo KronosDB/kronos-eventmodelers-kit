@@ -5,20 +5,20 @@
     "": {
       "name": "kronos-app",
       "dependencies": {
-        "@kronos-ts/core": "0.12.0",
-        "@kronos-ts/kronosdb": "0.13.5",
-        "@kronos-ts/otlp": "0.7.7",
-        "@kronos-ts/postgres": "0.21.5",
-        "@orpc/contract": "2.0.0-beta.51",
-        "@orpc/openapi": "2.0.0-beta.51",
-        "@orpc/server": "2.0.0-beta.51",
-        "@orpc/zod": "2.0.0-beta.51",
+        "@kronos-ts/core": "0.13.0",
+        "@kronos-ts/kronosdb": "0.14.0",
+        "@kronos-ts/otlp": "0.7.8",
+        "@kronos-ts/postgres": "0.22.0",
+        "@orpc/contract": "2.0.0-beta.53",
+        "@orpc/openapi": "2.0.0-beta.53",
+        "@orpc/server": "2.0.0-beta.53",
+        "@orpc/zod": "2.0.0-beta.53",
         "drizzle-orm": "0.45.4",
         "postgres": "^4.1.1",
         "zod": "^4.6.7",
       },
       "devDependencies": {
-        "@kronos-ts/test": "0.9.3",
+        "@kronos-ts/test": "0.10.0",
         "@types/bun": "^1.4.4",
         "drizzle-kit": "^0.31.11",
         "typescript": "^7.0.2",
@@ -84,15 +84,15 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
 
-    "@kronos-ts/core": ["@kronos-ts/core@0.12.0", "", { "dependencies": { "uuid": "^11" } }, "sha512-c8+JLqcH1XMaGJirvXGgk2GjW1m+T72kK925dQ1as7XwCxmTSXS19fYM+b2yfxN39n05M0RUnlg0/tTZmdtgyw=="],
+    "@kronos-ts/core": ["@kronos-ts/core@0.13.0", "", { "dependencies": { "uuid": "^11" } }, "sha512-BeGQmqPU/52LJz4VmcPsJy1PxrigWlQ45mdZWRlXg0UNilwvM5z5bUMYLOX/1xfOg6eO1AptZrGv3mGGjBAu4g=="],
 
-    "@kronos-ts/kronosdb": ["@kronos-ts/kronosdb@0.13.5", "", { "dependencies": { "@kronos-ts/core": "0.12.0" } }, "sha512-imVA8ydkTeh0d9ws0EIzca3E6sUUttP0X4u5jlg+cBnQrHhQuQNiNT9ltSfsHhIIIyytwLsc0imzsonnLfZYlg=="],
+    "@kronos-ts/kronosdb": ["@kronos-ts/kronosdb@0.14.0", "", { "dependencies": { "@kronos-ts/core": "0.13.0" } }, "sha512-G10AOCw02+3uamWH/885yG5uJ+Ew5j2RjoXIJKinjFB+X5zPRuVbpaMLS7MPduwMDHtDmKwjQMa+sFnjzuJw/A=="],
 
-    "@kronos-ts/otlp": ["@kronos-ts/otlp@0.7.7", "", { "dependencies": { "@kronos-ts/core": "0.12.0" } }, "sha512-s/DIkVYAZTFCgpNuvTUXMYvePFS6Dov/H6PUe+b+0DdILX52A6Q8M1VkKwsVjmIh4uTsb0uSk42h+Kyl0LFWlw=="],
+    "@kronos-ts/otlp": ["@kronos-ts/otlp@0.7.8", "", { "dependencies": { "@kronos-ts/core": "0.13.0" } }, "sha512-hkbe5f8A5SW1NXw9ehmBsCq4GS0NErjF+0qO9aBvN/LBX+g3maNS9koO9L8pSCn+014TD6cRwlvP7PP/zpbuGw=="],
 
-    "@kronos-ts/postgres": ["@kronos-ts/postgres@0.21.5", "", { "dependencies": { "@kronos-ts/core": "0.12.0" }, "peerDependencies": { "pg": ">=8.0.0", "postgres": ">=3.0.0" }, "optionalPeers": ["pg", "postgres"] }, "sha512-PN3w/58q6jsKwtknwLTi+BAtj84WWrp14vCVoO5TtuNZQTCt8PLEOuR6cIkcAx1ZwMvltDBZudYvzZNx48jOdQ=="],
+    "@kronos-ts/postgres": ["@kronos-ts/postgres@0.22.0", "", { "dependencies": { "@kronos-ts/core": "0.13.0" }, "peerDependencies": { "pg": "^8.20.0", "postgres": "^3.4.9 || ^4.1.1" }, "optionalPeers": ["pg", "postgres"] }, "sha512-u9Z/TsCBSk2wKzgzpPIfLvVXP2bTvvzncCTrSL3pOF59ohftY2KcREjNQvN61d6MK9dTTqciZTT3hqssmB3bcQ=="],
 
-    "@kronos-ts/test": ["@kronos-ts/test@0.9.3", "", { "dependencies": { "@kronos-ts/core": "0.12.0" } }, "sha512-VtPhWAVLsRXwBqHV/GrgpqMn5fe8i5zNbtfbXfP76q61Tn2l/S6zkYt+U+ocRzxSBRHAs3rWETKFWm9uvqBCww=="],
+    "@kronos-ts/test": ["@kronos-ts/test@0.10.0", "", { "dependencies": { "@kronos-ts/core": "0.13.0" } }, "sha512-r5OZV9ahFxoPHkxsI7bc0lPoRnl0y+oiBW6EED/LXNDvbsajYC7ztEPpCrMRvPgKxT/1GkgTFglocYhSRAADBw=="],
 
     "@openapi-spec/downgrader": ["@openapi-spec/downgrader@0.8.0", "", { "dependencies": { "@openapi-spec/types": "^0.8.0" } }, "sha512-QPVfSwd1LkhWrstgJbloRzoaiwyVMw6VwcCyV+ObxFBf8L3MDuPR3vvS0lfcn7r6cYrxsW9PDUh4bD6E9UFHhQ=="],
 
@@ -100,19 +100,19 @@
 
     "@openapi-spec/types": ["@openapi-spec/types@0.8.0", "", {}, "sha512-MJGUd1VdG/Ty60uYObP20rnFwrObQOJIGKfBjvSKAgDzTmbKT0gzJabCupwuDu47LbphZWaFtGmZHFYv7B4huQ=="],
 
-    "@orpc/client": ["@orpc/client@2.0.0-beta.51", "", { "dependencies": { "@orpc/shared": "2.0.0-beta.51", "@standard-server/core": "~0.16.0", "@standard-server/fetch": "~0.16.0", "@standard-server/peer": "~0.16.0" } }, "sha512-fjRhakHq9Bz57X58QFTPYb7l7qnBX27ZNrZdUpK0i1jbUsbYXUg0rQA7LjSORrawolZB+/EnYBUYTJDIBUWD5w=="],
+    "@orpc/client": ["@orpc/client@2.0.0-beta.53", "", { "dependencies": { "@orpc/shared": "2.0.0-beta.53", "@standard-server/core": "~0.16.0", "@standard-server/fetch": "~0.16.0", "@standard-server/peer": "~0.16.0" } }, "sha512-JFBjBL/mXJcNPhZ7kxQO3rSIHpUoYL+II5GxfuumWr+tP2MfWQ4UEe0rploz1tu0tkEVqrWFST4O7i7tpVrOsw=="],
 
-    "@orpc/contract": ["@orpc/contract@2.0.0-beta.51", "", { "dependencies": { "@orpc/client": "2.0.0-beta.51", "@orpc/shared": "2.0.0-beta.51", "@standard-schema/spec": "^1.1.0" } }, "sha512-XWoIQx0XXHHKqtp95/8yMurCbkMaxjl6x8/UUjdpFEajRPklaWSksM8rJuedu9SC3RP8jBJdd5Ow4s9nUXSUwQ=="],
+    "@orpc/contract": ["@orpc/contract@2.0.0-beta.53", "", { "dependencies": { "@orpc/client": "2.0.0-beta.53", "@orpc/shared": "2.0.0-beta.53", "@standard-schema/spec": "^1.1.0" } }, "sha512-bmd93OBmOeHY/f8djDLMRazSC9NAKm+1BDb0itDCZz2GEzvZ4o64kAXjgsun7+jmpUNuynsCqhlJWd3Ga6LVOA=="],
 
-    "@orpc/json-schema": ["@orpc/json-schema@2.0.0-beta.51", "", { "dependencies": { "@openapi-spec/types": "~0.8.0", "@orpc/client": "2.0.0-beta.51", "@orpc/contract": "2.0.0-beta.51", "@orpc/server": "2.0.0-beta.51", "@orpc/shared": "2.0.0-beta.51", "@standard-schema/spec": "^1.1.0" } }, "sha512-6172PrGYegPtGYqbNR+iHdYpkO9NLXPidzwvI5coDvHKCNiwEr27V8vGGoFWnbCao/VhhIqo1a0LFjqUW9Ji5w=="],
+    "@orpc/json-schema": ["@orpc/json-schema@2.0.0-beta.53", "", { "dependencies": { "@openapi-spec/types": "~0.8.0", "@orpc/client": "2.0.0-beta.53", "@orpc/contract": "2.0.0-beta.53", "@orpc/server": "2.0.0-beta.53", "@orpc/shared": "2.0.0-beta.53", "@standard-schema/spec": "^1.1.0" } }, "sha512-sSTPZI9KujHECtqCQoDRTK3/LFtnQs3Lf6pH2oeGBQ4AT2ElF6QPgoO+xuvDZZdPL55p9iNMLjm4vy7nr1mKqg=="],
 
-    "@orpc/openapi": ["@orpc/openapi@2.0.0-beta.51", "", { "dependencies": { "@openapi-spec/downgrader": "~0.8.0", "@openapi-spec/router": "~0.8.0", "@openapi-spec/types": "~0.8.0", "@orpc/client": "2.0.0-beta.51", "@orpc/contract": "2.0.0-beta.51", "@orpc/json-schema": "2.0.0-beta.51", "@orpc/server": "2.0.0-beta.51", "@orpc/shared": "2.0.0-beta.51", "@standard-server/core": "~0.16.0", "@standard-server/fetch": "~0.16.0" }, "peerDependencies": { "@scalar/api-reference": ">=1.57.2", "@types/swagger-ui": ">=5.32.0", "swagger-ui": ">=5.32.6" }, "optionalPeers": ["@scalar/api-reference", "@types/swagger-ui", "swagger-ui"] }, "sha512-80V1Bt0R2WTvDzp+GWW9ilzZ+EfNrvmm/KkUpTF1ZUs0yN9SdBtvHaEzmSiJ2OWj6qAF+1WbAJy7CD6hiqPV9A=="],
+    "@orpc/openapi": ["@orpc/openapi@2.0.0-beta.53", "", { "dependencies": { "@openapi-spec/downgrader": "~0.8.0", "@openapi-spec/router": "~0.8.0", "@openapi-spec/types": "~0.8.0", "@orpc/client": "2.0.0-beta.53", "@orpc/contract": "2.0.0-beta.53", "@orpc/json-schema": "2.0.0-beta.53", "@orpc/server": "2.0.0-beta.53", "@orpc/shared": "2.0.0-beta.53", "@standard-server/core": "~0.16.0", "@standard-server/fetch": "~0.16.0" }, "peerDependencies": { "@scalar/api-reference": ">=1.57.2", "@types/swagger-ui": ">=5.32.0", "swagger-ui": ">=5.32.6" }, "optionalPeers": ["@scalar/api-reference", "@types/swagger-ui", "swagger-ui"] }, "sha512-jreHQkTedxIjtz6jdT3qpyYT1WBJ3OWb8896zjpVcr9JO8frCdvGADV6ANre6vDFAv3eZbLpGBQw+8jBPn0GmA=="],
 
-    "@orpc/server": ["@orpc/server@2.0.0-beta.51", "", { "dependencies": { "@orpc/client": "2.0.0-beta.51", "@orpc/contract": "2.0.0-beta.51", "@orpc/shared": "2.0.0-beta.51", "@standard-server/aws-lambda": "~0.16.0", "@standard-server/core": "~0.16.0", "@standard-server/fastify": "~0.16.0", "@standard-server/fetch": "~0.16.0", "@standard-server/node": "~0.16.0", "@standard-server/peer": "~0.16.0", "cookie": "^2.0.1" }, "peerDependencies": { "crossws": ">=0.3.4", "fastify": ">=5.6.1" }, "optionalPeers": ["crossws", "fastify"] }, "sha512-oqx4ms5vtmFSEQrMCwjXixgXz5npNsxHIzRAD1mS0BQB70AgbSlV+o6lP6Oz+Ob6HH1wp7q+AMTN7bxkssSaFQ=="],
+    "@orpc/server": ["@orpc/server@2.0.0-beta.53", "", { "dependencies": { "@orpc/client": "2.0.0-beta.53", "@orpc/contract": "2.0.0-beta.53", "@orpc/shared": "2.0.0-beta.53", "@standard-server/aws-lambda": "~0.16.0", "@standard-server/core": "~0.16.0", "@standard-server/fastify": "~0.16.0", "@standard-server/fetch": "~0.16.0", "@standard-server/node": "~0.16.0", "@standard-server/peer": "~0.16.0", "cookie": "^2.0.1" }, "peerDependencies": { "crossws": ">=0.3.4", "fastify": ">=5.6.1" }, "optionalPeers": ["crossws", "fastify"] }, "sha512-CZfbgrAYNvcpbF31iX0D65hB/GClmyYVKV0zKYhUMCnUcSDf/ldpmok1lwor8i3rP0VfLpOkppTDxN5dkcJ2Ag=="],
 
-    "@orpc/shared": ["@orpc/shared@2.0.0-beta.51", "", { "dependencies": { "@standard-server/shared": "~0.16.0", "type-fest": "^5.10.0" } }, "sha512-fufQa2bhMfzB44Q5LmbbcZbdFBVn03ZtV+8DM723CWUQlDej4eAFmwz80D6cdf4JrhpGXnT0yQtaeDp3woEcSQ=="],
+    "@orpc/shared": ["@orpc/shared@2.0.0-beta.53", "", { "dependencies": { "@standard-server/shared": "~0.16.0", "type-fest": "^5.10.0" } }, "sha512-Xyb5sWQnxVA4GysW03fhjM7y3NbfdlDAkfhWnQUp033FZBDOkQA5Zz1QLjz+JCR4RgMwxt0h4UB28qpOLF6FEg=="],
 
-    "@orpc/zod": ["@orpc/zod@2.0.0-beta.51", "", { "dependencies": { "@orpc/json-schema": "2.0.0-beta.51" }, "peerDependencies": { "zod": ">=4.5.0" } }, "sha512-pMbwzOZP5LvD67b+MbvrfdkHH6r8v95rwP3st61am7j6eyEne1KHS1oEUYgrSNPS2hNLy6ir3QuAP+Og/BTruA=="],
+    "@orpc/zod": ["@orpc/zod@2.0.0-beta.53", "", { "dependencies": { "@orpc/json-schema": "2.0.0-beta.53" }, "peerDependencies": { "zod": ">=4.5.0" } }, "sha512-7alyvh5LP1T18eD4e+biy2JsfmDlyICLAWMgGxym0t2SFFAeMoklPW5I7Ydjvf2Fzum9MAyAQpct4ZzS28sVTg=="],
 
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
