@@ -93,11 +93,10 @@ its context's `index.ts`. A command only an automation sends (no screen issues i
    EVENT beats that follow it. Its READMODEL beats belong to the view's slice, not here.
 7. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, its command handlers
    spread into the context's `commandHandlers` (`...addItem().commandHandlers`), and its `router` and `statuses` in the
-   context's merged ones. A new context: that file; in `src/main.ts` its call into a const (`const <context>Handlers = <context>(…)`,
-   called like the others) and its lists spread into each kind's list in `kronos({ … })`; and its `router` and
-   `statuses` in `src/slices/index.ts`. When the app has no command handlers yet, this slice also adds the
+   context's merged ones. A new context: that file, and in `src/slices/index.ts` its call into a const in `handlers`, its
+   lists spread into the app's, its `router` and its `statuses`. When the app has no command handlers yet, this slice also adds the
    `commandHandlers` list to `kronos({ … })` in `src/main.ts`, written exactly as `.build-kit/CLAUDE.md` shows it
-   (`[...<context>Handlers.commandHandlers].map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
+   (`commandHandlers: app.commandHandlers.map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
    wrappers…), eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has
    no list. Never a type annotation in `main.ts`.
 8. `bun run typecheck`, then `bun test src/slices/<context>/<slice> src/app/composition.spec.ts`: the slice's specs, and the check that its handlers reach `kronos()`.

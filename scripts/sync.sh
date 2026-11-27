@@ -12,20 +12,19 @@ skills="$here/templates/.claude/skills"
 rm -rf "$root" && mkdir -p "$root"
 rsync -a --exclude node_modules --exclude .run --exclude bun.lock --exclude 'migrations/*' --exclude 'src/slices/*' --exclude src/examples --exclude .smoke "$ref/" "$root/"
 mkdir -p "$root/migrations" "$root/src/slices"
-# The reference's own src/slices/index.ts with no context: every line naming one (its import, its call, its router and
-# its statuses) goes, so the rest cannot drift.
-sed -e '/^import .* from "\.\//d' -e '/understandingEventsourcing/d' \
+# The reference's own src/slices/index.ts with no context: its import goes, each of the app's lists keeps no spread
+# (`[]`), and every other line naming it (its call, its router and its statuses) goes, so the rest cannot drift.
+sed -e '/^import {$/,/^} from "\.\/.*"$/d' -e '/^import .* from "\.\//d' \
+  -e 's/\[\.\.\.understandingEventsourcingHandlers\.[A-Za-z]*\]/[]/' -e '/understandingEventsourcing/d' \
   "$ref/src/slices/index.ts" | cat -s > "$root/src/slices/index.ts"
-# And its src/main.ts with no context: the context's import and its handlers go (from `const <context>Handlers = ` to
-# its closing `)`), and `kronos({ … })` (from `const running = kronos({` to its closing `})`) becomes `kronos({})`: an empty
+# And its src/main.ts with no slice: `kronos({ … })` (from `const running = kronos({` to its closing `})`) becomes `kronos({})`: an empty
 # list has no type to infer, so a kind with no slice has no list. Both blocks are found by their own first and last
 # lines, which start at the beginning of a line; anything else stays as it is.
-sed -e '/^import .* from "\.\/slices\//d' -e '/^const [A-Za-z]*Handlers = [A-Za-z]*($/,/^)$/d' \
-  -e '/^const running = kronos({$/,/^})$/c\
+sed -e '/^const running = kronos({$/,/^})$/c\
 const running = kronos({})' \
   "$ref/src/main.ts" > "$root/src/main.ts"
-if grep -v '^ *//' "$root/src/main.ts" | grep -q -e 'Handlers = ' -e understandingEventsourcing || ! grep -qx 'const running = kronos({})' "$root/src/main.ts"; then
-  echo "sync: the starter's src/main.ts still names a context's handlers, or has no 'const running = kronos({})': check the reference's blocks" >&2
+if grep -v '^ *//' "$root/src/main.ts" | grep -q -e understandingEventsourcing -e '\.\.\.' || ! grep -qx 'const running = kronos({})' "$root/src/main.ts"; then
+  echo "sync: the starter's src/main.ts still names a context or spreads a list, or has no 'const running = kronos({})': check the reference's blocks" >&2
   exit 1
 fi
 touch "$root/migrations/.gitkeep"

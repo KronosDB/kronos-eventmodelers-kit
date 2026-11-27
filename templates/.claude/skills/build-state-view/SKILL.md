@@ -114,12 +114,11 @@ screen only; the automation keeps its own. A storyline example is the last test 
 8. List the slice in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, the slice called once
    into a const (`const cart = cartItems(eventProcessor)`), its lists spread into the context's `queryHandlers` and
    `eventHandlers` (`...cart.queryHandlers`, `...cart.eventHandlers`: both, or the view is never written or never
-   read), and its `router` (and `statuses`) in the context's merged ones. A new context: that file; in `src/main.ts` its call into a const (`const <context>Handlers = <context>(…)`,
-   called like the others) and its lists spread into each kind's list in `kronos({ … })`; and its `router` and
-   `statuses` in `src/slices/index.ts`. When the app has no query
+   read), and its `router` (and `statuses`) in the context's merged ones. A new context: that file, and in `src/slices/index.ts` its call into a const in `handlers`, its
+   lists spread into the app's, its `router` and its `statuses`. When the app has no query
    or no event handlers yet, this slice also adds the `queryHandlers` or `eventHandlers` list to `kronos({ … })` in
    `src/main.ts` (each one only if it is not there yet), written exactly as `.build-kit/CLAUDE.md` shows them
-   (`[...<context>Handlers.queryHandlers].map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
+   (`queryHandlers: app.queryHandlers.map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
    wrappers…), eventStore, queryBus }))`, and the event handlers' with theirs): an empty list has no type to infer, so
    a kind with no slice has no list. Never a type annotation in `main.ts`.
 9. `bun run typecheck`, then `bun test src/slices/<context>/<slice> src/app/composition.spec.ts`: the slice's specs, and the check that its handlers reach `kronos()`.

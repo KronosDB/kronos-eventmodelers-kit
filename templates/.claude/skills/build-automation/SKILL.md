@@ -156,12 +156,11 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
 7. **List the slice** in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, the slice called
    once into a const (`const publish = publishCart(publisher, eventProcessor, deadLettering)`), and its lists spread
    into the context's `commandHandlers` and `eventHandlers` (`...publish.commandHandlers`, `...publish.eventHandlers`:
-   both, or the automation never reacts or its command has no handler); it has no `router`. A new context: that file; in `src/main.ts` its call into a const (`const <context>Handlers = <context>(…)`,
-   called like the others) and its lists spread into each kind's list in `kronos({ … })`; and its `router` and
-   `statuses` in `src/slices/index.ts`. When
+   both, or the automation never reacts or its command has no handler); it has no `router`. A new context: that file, and in `src/slices/index.ts` its call into a const in `handlers`, its
+   lists spread into the app's, its `router` and its `statuses`. When
    the app has no command or no event handlers yet, this slice also adds the `commandHandlers` or `eventHandlers` list
    to `kronos({ … })` in `src/main.ts` (each one only if it is not there yet), written exactly as `.build-kit/CLAUDE.md`
-   shows it (`[...<context>Handlers.eventHandlers].map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
+   shows it (`eventHandlers: app.eventHandlers.map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
    wrappers…), eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has
    no list. Never a type annotation in `main.ts`.
 
