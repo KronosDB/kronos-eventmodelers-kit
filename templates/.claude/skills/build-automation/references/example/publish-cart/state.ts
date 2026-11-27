@@ -10,5 +10,8 @@ import { CartPublished } from "../events"
 export const Publication = state({
   id: { aggregateId: z.uuid() },
   tags: (id) => ({ aggregateId: id.aggregateId }),
-  evolve: [(): { published: boolean } => ({ published: false }), [CartPublished, () => ({ published: true })]],
+  evolve: [
+    (): { published: boolean } => ({ published: false }),
+    [CartPublished, () => ({ published: true })],
+  ],
 })

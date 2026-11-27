@@ -355,7 +355,15 @@ Always give the initial value its type (`(): { published: boolean } => ({ publis
 TypeScript infers the literal (`false`, `[]`) and the fold's type collapses to `never`. A union of phases is named
 once (`type Phase = { phase: "unsent" } | { phase: "sent"; token: string }`) and every fold returns it
 (`(s, { payload }): Phase => …`): then no `as const` is needed, and a fold that returns the wrong shape fails where it
-is written.
+is written. `evolve` puts each entry on its own line, the initial value first and then one `[Event, fold]` per line,
+however few there are:
+
+```ts
+evolve: [
+  (): { published: boolean } => ({ published: false }),
+  [CartPublished, () => ({ published: true })],
+],
+```
 
 **Tags are yours to decide.** An event's tags are the ids every state that loads it needs to find it by — decisions
 and automations alike — each under its own name (`aggregateId`, `itemId`, `productId`). Decide them when the event is
