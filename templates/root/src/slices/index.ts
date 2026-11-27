@@ -1,8 +1,7 @@
 import { mergeStatuses } from "#kit"
 import type { EventProcessor, Sequence } from "@kronos-ts/core"
-import type { AnyRouter } from "@orpc/server"
 
-// Every context the app runs, in the three places below: its handlers, its procedures and its statuses. A new context
+// Every context the app runs, in the three places below: its handlers (`app`), its procedures and its statuses. A new context
 // adds a line to each; `main.ts` never names one.
 
 /**
@@ -10,7 +9,7 @@ import type { AnyRouter } from "@orpc/server"
  * `eventProcessor` (the log, tokens and unit of work applied) and core's `deadLettering` (the dead-letter queue
  * applied), and its lists are spread into the app's. `main.ts` builds those two and wraps what comes back.
  */
-export const handlers = (
+export const app = (
   eventProcessor: (name: string) => EventProcessor,
   deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
 ) => {
@@ -28,9 +27,9 @@ export const handlers = (
  * contexts may name a procedure alike). `serve` hands them to oRPC's REST handler; an oRPC plugin (MCP, pub/sub)
  * would serve the same router and contract next to it.
  */
-export const router: Record<string, AnyRouter> = {
+export const router = {
 }
 
 /** Every context's HTTP statuses in one map, as oRPC keys them: by code alone, so a code is one status everywhere. */
-export const statuses: Readonly<Record<string, number>> = mergeStatuses(
+export const statuses = mergeStatuses(
 )

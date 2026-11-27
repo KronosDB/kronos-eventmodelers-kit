@@ -18,16 +18,16 @@ import {
   queryBus,
 } from "./config"
 import { env } from "./env"
-import { handlers, router, statuses } from "./slices"
+import { app, router, statuses } from "./slices"
 
 // The final wiring: the app's handlers (src/slices/index.ts) wired to the infrastructure (src/config.ts) and run.
-const app = handlers(eventProcessor, deadLettering)
+const handlers = app(eventProcessor, deadLettering)
 
 // Each kind's wrappers, innermost first: `ctx.db` and its transaction (queries and events), validation, correlation
 // and actor, `ctx.log`, and a span as `ctx.trace` (inert without an exporter). A kind gets its list with its first
 // slice: an empty list has nothing to infer a type from, so an app with no slice runs `kronos({})`.
 const running = kronos({
-  commandHandlers: app.commandHandlers.map((handler) => ({
+  commandHandlers: handlers.commandHandlers.map((handler) => ({
     ...handler,
     handler: pipe(
       handler.handler,
@@ -40,7 +40,7 @@ const running = kronos({
     commandBus,
     queryBus,
   })),
-  queryHandlers: app.queryHandlers.map((handler) => ({
+  queryHandlers: handlers.queryHandlers.map((handler) => ({
     ...handler,
     handler: pipe(
       handler.handler,
@@ -54,7 +54,7 @@ const running = kronos({
     eventStore,
     queryBus,
   })),
-  eventHandlers: app.eventHandlers.map((handler) => ({
+  eventHandlers: handlers.eventHandlers.map((handler) => ({
     ...handler,
     handler: pipe(
       handler.handler,

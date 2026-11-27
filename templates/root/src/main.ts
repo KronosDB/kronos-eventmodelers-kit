@@ -18,10 +18,10 @@ import {
   queryBus,
 } from "./config"
 import { env } from "./env"
-import { handlers, router, statuses } from "./slices"
+import { app, router, statuses } from "./slices"
 
 // The final wiring: the app's handlers (src/slices/index.ts) wired to the infrastructure (src/config.ts) and run.
-const app = handlers(eventProcessor, deadLettering)
+const handlers = app(eventProcessor, deadLettering)
 
 // Each kind's wrappers, innermost first: `ctx.db` and its transaction (queries and events), validation, correlation
 // and actor, `ctx.log`, and a span as `ctx.trace` (inert without an exporter). A kind gets its list with its first

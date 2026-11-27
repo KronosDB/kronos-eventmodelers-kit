@@ -39,9 +39,9 @@ src/config.ts   the infrastructure, every piece built and configured here and no
                 mode: locally it is the same file over `bun run infra:up`
 src/migrate.ts  the read models' migrations, applied at boot from `config.ts`
 src/telemetry.ts the log, and the OTLP exporter when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
-src/main.ts     the final wiring: `const app = handlers(eventProcessor, deadLettering)`, the app's three lists from
+src/main.ts     the final wiring: `const handlers = app(eventProcessor, deadLettering)`, the app's three lists from
                 `src/slices/index.ts`; then `kronos({ … })`, a list for each kind at least one slice has
-                (`app.commandHandlers.map(…)`), each `handler` piped through the wrappers its kind shares (`ctx.db`
+                (`handlers.commandHandlers.map(…)`), each `handler` piped through the wrappers its kind shares (`ctx.db`
                 for queries and event handlers, validation, correlation, logging, tracing) and handed the log and the
                 buses from `config.ts`, written out in place; then the HTTP server and shutdown. It names no context
                 and no slice and builds no infrastructure. No type annotations: everything is inferred from the
@@ -53,7 +53,7 @@ test/           `testInfrastructure({ db? })`: the same infrastructure in memory
                 three lists and writes out `main.ts`'s composition again over them: the same wrappers and `kronos()`,
                 handed to `fixture()` once per spec file
 src/slices/
-  index.ts      every context the app runs, in three places: `handlers`, the app's three lists, the sum of every
+  index.ts      every context the app runs, in three places: `app`, the app's three lists, the sum of every
                 context's (each context called once, its lists spread into the app's); `router`, every context's
                 procedures; and `statuses`, every context's HTTP statuses. A new context adds a line to each
   <context>/
@@ -132,7 +132,7 @@ export const statuses = mergeStatuses(addItemStatuses, submitCartStatuses)
 `router` and `statuses`:
 
 ```ts
-export const handlers = (
+export const app = (
   eventProcessor: (name: string) => EventProcessor,
   deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
 ) => {
@@ -151,9 +151,9 @@ everything from the handlers that exist. An empty list has no type to infer, so 
 `kronos({ … })`, and an app with no slice runs `kronos({})`. With every kind, it reads:
 
 ```ts
-const app = handlers(eventProcessor, deadLettering)
+const handlers = app(eventProcessor, deadLettering)
 const running = kronos({
-  commandHandlers: app.commandHandlers.map((handler) => ({
+  commandHandlers: handlers.commandHandlers.map((handler) => ({
     ...handler,
     handler: pipe(
       handler.handler,
@@ -166,7 +166,7 @@ const running = kronos({
     commandBus,
     queryBus,
   })),
-  queryHandlers: app.queryHandlers.map((handler) => ({
+  queryHandlers: handlers.queryHandlers.map((handler) => ({
     ...handler,
     handler: pipe(
       handler.handler,
@@ -180,7 +180,7 @@ const running = kronos({
     eventStore,
     queryBus,
   })),
-  eventHandlers: app.eventHandlers.map((handler) => ({
+  eventHandlers: handlers.eventHandlers.map((handler) => ({
     ...handler,
     handler: pipe(
       handler.handler,
@@ -201,7 +201,7 @@ const running = kronos({
 
 The first slice of a kind adds that kind's list to `kronos({ … })`, exactly as above; every name it uses is already
 imported in `main.ts`, from `config.ts`. A new context gets an `index.ts` of its own and, in `src/slices/index.ts`, a line in each of
-the three places: in `handlers` its call into a const
+the three places: in `app` its call into a const
 (`const accountsLoginHandlers = accountsLogin(eventProcessor, deadLettering)`) and one spread in each of the app's
 lists it has handlers for (`[...understandingEventsourcingHandlers.commandHandlers, ...accountsLoginHandlers.commandHandlers]`);
 its router under the context's camelCase name in `router` (`accountsLogin: accountsLoginRouter`, never a quoted key:
@@ -539,7 +539,7 @@ human", never "the agent preferred to ask".
 - its context's `index.ts` (one import per slice, its lists spread into each of the context's lists it has handlers
   for, its `router` and `statuses` when it has them, what the context's function takes for it, and the clients its
   slices need);
-- for a new context, that file, and its line in each of the three places in `src/slices/index.ts` (`handlers`,
+- for a new context, that file, and its line in each of the three places in `src/slices/index.ts` (`app`,
   `router`, `statuses`);
 - for the first slice of a kind in the app (the first command, query or event handlers), that kind's list in
   `kronos({ … })` in `src/main.ts`, written exactly as in "The project" above: an empty list has no type to infer, so a

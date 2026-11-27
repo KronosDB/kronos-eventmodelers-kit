@@ -83,11 +83,11 @@ handlers in three lists, `{ commandHandlers, queryHandlers, eventHandlers }`, an
 of. A context's `index.ts` exports a function returning the sum of its slices' lists: each of its three lists spreads
 the lists of that kind of every slice that has one (`commandHandlers: [...addItem().commandHandlers, ...publish.commandHandlers]`),
 and a slice that builds a processor is called once, into a const, so its lists share it. `src/slices/index.ts` sums
-the contexts the same way, one line per context in `handlers` (beside its `router` and `statuses`). `src/config.ts` builds and configures
+the contexts the same way, one line per context in `app` (beside its `router` and `statuses`). `src/config.ts` builds and configures
 the infrastructure: the log, the event store, the buses, Postgres, and core's `eventProcessor`
 and `deadLettering` with the stores and the dead-letter queue applied. `main.ts` is the final wiring: it takes the
-app's three lists from `src/slices/index.ts` (`const app = handlers(eventProcessor, deadLettering)`) and hands `kronos({ commandHandlers, queryHandlers, eventHandlers })` each of them
-(`app.commandHandlers.map(…)`), mapped over in place:
+app's three lists from `src/slices/index.ts` (`const handlers = app(eventProcessor, deadLettering)`) and hands `kronos({ commandHandlers, queryHandlers, eventHandlers })` each of them
+(`handlers.commandHandlers.map(…)`), mapped over in place:
 every `handler` piped through its kind's wrappers, innermost first (the read-model database as `ctx.db` for queries
 and event handlers, validation, correlation, logging, tracing), and handed the log and the buses. Nothing is grouped
 to be taken apart again: a slice, a context and the app each expose the same three lists. `main.ts` has no type
