@@ -20,25 +20,12 @@ import {
 import { env } from "./env"
 import { handlers, router, statuses } from "./slices"
 
-// The final wiring: the app's handlers, from src/slices/index.ts, wired to the infrastructure from src/config.ts and
-// run. This file names no context and no slice, and builds no infrastructure.
+// The final wiring: the app's handlers (src/slices/index.ts) wired to the infrastructure (src/config.ts) and run.
 const app = handlers(eventProcessor, deadLettering)
 
-// Every handler, piped through its kind's wrappers and handed the log and the buses. The wrappers are listed innermost
-// first (a slice's own wrappers sit inside them all):
-//   drizzleHandler       the read-model database as `ctx.db`, over the handling's transaction (queries and events)
-//   postgresHandler      that transaction, as `ctx.sql()` (queries and events)
-//   validatingHandler    what goes in and comes out is checked against the descriptor
-//   correlatingHandler   what the handling births carries its correlation, causation, trace and actor (`origin`); for
-//                        an event handler, the actor is its processor: an automation acts as itself (a projection
-//                        births nothing, so only an automation's commands show it)
-//   loggingHandler       `ctx.log`, bound to the message's identity and correlation
-//   otlpHandler          a span per handling, joined to the trace the message carries, as `ctx.trace`; with no
-//                        exporter, a `ctx.trace` that records nothing (`untraced`), so code never asks if it is there
-// `otlpHandler` stamps the message, so it sits outside `correlatingHandler` and `loggingHandler`, which read it; and it
-// supplies `ctx.trace`, so it sits outside `postgresHandler`, which spans every statement on it.
-// A kind's list is written once a slice of that kind exists: an empty list has no type to infer, so a kind with no
-// slice is left out (an app with no slice yet runs `kronos({})`).
+// Each kind's wrappers, innermost first: `ctx.db` and its transaction (queries and events), validation, correlation
+// and actor, `ctx.log`, and a span as `ctx.trace` (inert without an exporter). A kind gets its list with its first
+// slice: an empty list has nothing to infer a type from, so an app with no slice runs `kronos({})`.
 const running = kronos({
   commandHandlers: app.commandHandlers.map((handler) => ({
     ...handler,
