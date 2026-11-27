@@ -1,7 +1,7 @@
-// `bun run ui-contract <path>`: a slice's `## UI Contract` section, as the `ui-contract` skill publishes it, printed
-// from the OpenAPI document the app serves. The contract is what was built, never restated by hand: the operation at
-// `<path>` and, for a live view, its stream at `<path>/stream`, with their summaries, parameters, request body and
-// every response (each refusal's problem document included). Needs no running app and no infrastructure.
+/**
+ * `bun run ui-contract <path>`: a slice's `## UI Contract` section, printed from the OpenAPI document the app serves
+ * (the operation at `<path>` and, for a live view, its stream). Needs no running app.
+ */
 import { describe } from "./http"
 import { router, statuses } from "../slices"
 

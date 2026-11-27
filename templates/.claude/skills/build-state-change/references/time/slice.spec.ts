@@ -8,8 +8,7 @@ import { sendReminder } from "."
 
 // The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
 
-// The app's clock, shared by every scenario here and moving only by `advance`: a scenario reads the instant it starts
-// at. It moves by milliseconds: convert at that boundary, nowhere else.
+// The app's clock, shared by every scenario and moved only by `advance` (in milliseconds).
 const clock = advanceableClock()
 const { app } = await testInfrastructure({ clock })
 const scenarios = fixture(app(sendReminder()))

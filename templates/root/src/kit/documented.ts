@@ -1,7 +1,6 @@
 import { z } from "zod"
 
-// Plain data and zod: a slice's contract.ts documents its Request and Response with this, so it reaches the browser.
-// Keep this file free of every runtime but zod.
+// Zod only: this reaches the browser through a slice's contract.ts.
 
 /** What a field means to a caller of the API, and an example of it. */
 export type FieldDoc = { readonly description: string; readonly examples?: readonly unknown[] }

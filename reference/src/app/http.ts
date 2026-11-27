@@ -210,8 +210,7 @@ const DOCS = `<!doctype html>
     </style>
     <script id="api-reference" data-url="/openapi.json"></script>
     <script>
-      // A problem's type (/problems/…) lands here as ?problem=…: open that problem's row and bring it into view, once
-      // Scalar has rendered it.
+      // A problem's type (/problems/…) arrives as ?problem=…: open its row once Scalar has rendered it.
       const asked = new URLSearchParams(location.search).get("problem")
       if (asked) {
         const target = "/problems/" + asked
@@ -371,8 +370,7 @@ export async function describe(routes: { router: AnyRouter; statuses: Readonly<R
       return variants.length === 1 ? variants[0] : { oneOf: variants }
     },
   })
-  // The reference reads like the board: a group per context (the path's first segment), a tag per slice (its title, on
-  // every procedure of the slice, so a view and its stream sit together).
+  // Like the board: a group per context (the path's first segment), a tag per slice.
   const groups = new Map<string, Set<string>>()
   for (const [path, operations] of Object.entries(spec.paths ?? {})) {
     const context = path.split("/")[1] ?? ""
@@ -386,8 +384,7 @@ Object.assign(spec, {
     tags: [...tags],
   })),
 })
-// Every problem the API can answer, one section each, in the reference's introduction: what Scalar shows under
-// "Problems", and what a problem document's `type` (`/problems/…`) leads to.
+// Every problem the API can answer, a section each in the reference's introduction.
 const problems = problemsOf(spec)
 Object.assign(spec.info, {
   description: [
@@ -461,8 +458,7 @@ export async function serve(
   const rest = new OpenAPIHandler(routes.router, {
     errorStatusMap,
     errorResponseBodyEncoder: problem,
-    // A live view's stream (Server-Sent Events) sends a comment every 5 s between updates. Bun.serve closes a response
-    // that writes nothing for 10 s (its idleTimeout), and so does many a proxy; oRPC's own default, 15 s, is too long.
+    // Bun and many proxies close a stream that is silent for 10 s, so a live view keeps it alive every 5 s.
     toFetchResponse: { eventStream: { keepAlive: { interval: 5_000 } } },
     interceptors: [
       async ({ next, context }) => {

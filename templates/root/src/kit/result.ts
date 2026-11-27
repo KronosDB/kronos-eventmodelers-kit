@@ -1,7 +1,6 @@
 import { z } from "zod"
 
-// Plain data and zod: a slice's command.ts declares its rejections with these, and its contract reads that file, so
-// it reaches the browser. Keep this file free of every runtime but zod.
+// Zod only: this reaches the browser through a slice's command.ts and contract.ts.
 
 /**
  * A rule the domain guards: its code, and the facts of the case a caller may know. Nothing here knows a protocol or

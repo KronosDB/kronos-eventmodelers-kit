@@ -10,8 +10,7 @@ export const router = {
     const { ok: _, ...cart } = await context.query(GetCartItems, input)
     return cart
   }),
-  // Subscribe before reading, so no change between the read and the subscription is lost. The client going away
-  // closes the subscription.
+  // Subscribe before reading, so no change in between is lost.
   cartItemsStream: impl.cartItemsStream.handler(async function* ({ input, context, signal }) {
     const live = context.subscribe(GetCartItems, input)
     signal?.addEventListener("abort", () => live.close())

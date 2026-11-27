@@ -23,9 +23,7 @@ import { app, router, statuses } from "./slices"
 // The final wiring: the app's handlers (src/slices/index.ts) wired to the infrastructure (src/config.ts) and run.
 const handlers = app(eventProcessor, deadLettering)
 
-// Each kind's wrappers, innermost first: `ctx.db` and its transaction (queries and events), validation, correlation
-// and actor, `ctx.log`, and a span as `ctx.trace` (inert without an exporter). A kind gets its list with its first
-// slice: an empty list has nothing to infer a type from, so an app with no slice runs `kronos({})`.
+// A kind's list arrives with its first slice (an empty list has no type to infer).
 const running = kronos({})
 // Every handler is subscribed now; wait until KronosDB routes to them before taking requests.
 await kdb.start()

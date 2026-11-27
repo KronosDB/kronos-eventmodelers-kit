@@ -1,9 +1,6 @@
 import type { Actor, Edge } from "#kit"
 import { ORPCError, os } from "@orpc/server"
 
-// Where the app decides who is asking and who may call what. The kit decides neither: it gives every request an actor
-// (from `identify`) and carries it onto every message, and leaves the rules to the app. Fill these in for yours.
-
 /**
  * Who is asking, from the request: `{ actor, actorType }`, or nothing for an anonymous caller. `main.ts` gives it to
  * `serve`, which stamps the answer on the request's message; it is carried from there onto everything that message

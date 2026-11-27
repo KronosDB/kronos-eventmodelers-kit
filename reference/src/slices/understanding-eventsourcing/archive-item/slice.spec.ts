@@ -7,8 +7,7 @@ import { archiveItem } from "."
 
 // The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
 
-// Every scenario shares the app, so each one uses carts, items and products of its own. A price change reaches
-// every cart holding the product, so the product is the scenario's own too.
+// Scenarios share the app, so each uses carts, items and products of its own.
 const added = (aggregateId: string, itemId: string, productId: string) =>
   event(ItemAdded, { aggregateId, itemId, productId, description: "", image: "", price: 1 })
 

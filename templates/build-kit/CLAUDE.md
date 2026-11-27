@@ -362,6 +362,9 @@ first introduced, thinking of every state that will fold it, not only this slice
 tag added later does not reach the events already in the log. A model attribute such as `tag: true` is not the
 rule; tag every id a state is, or will plausibly be, keyed by.
 
+**Comments are short.** A declaration that needs explaining gets a short doc comment (`/** … */`); anything else gets
+one `//` line at most. Never a block of `//` lines, and no commented-out code.
+
 **Tests are the model's scenarios.** A slice's spec file translates the slice's scenarios on the board, all of them
 and nothing else: one `it(...)` per entry of `specifications[]`, and one per storyline (as its skill says), each
 named with the scenario's title as written. Its `given`, `when` and `then` are the scenario's, element for element,

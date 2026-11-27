@@ -57,8 +57,7 @@ export const eventStore = pipe(
   (s) => kronosDbSchedulingEventStore(s, kdb, context),
 )
 
-// Commands always go through KronosDB, which spreads them over the instances; queries are answered locally first,
-// since every instance reads the same Postgres. Correlation is outermost, so it stamps every branch.
+// Commands always go through KronosDB; queries are answered locally first, as every instance reads the same Postgres.
 export const commandBus = pipe(
   localCommandBus(unitOfWork),
   (b) => kronosDbCommandBus(b, kdb, context),

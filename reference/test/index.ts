@@ -163,8 +163,7 @@ function open(options: Options, pg: PostgresResource, db: boolean) {
         eventStore,
         commandBus,
         queryBus,
-        // The slice built its processor with the `eventProcessor` below, over this recorded log: say so in the type,
-        // so `fixture()` accepts the app and offers `advance`.
+        // Typed over this recorded log, so `fixture()` accepts the app and offers `advance`.
         processor: handler.processor as EventProcessor<UnitOfWork, typeof eventStore>,
       })),
     })
@@ -181,8 +180,7 @@ function open(options: Options, pg: PostgresResource, db: boolean) {
   }
 }
 
-// The slices' handlers arrive typed for any message and context, which `drizzleHandler`'s `Omit` cannot narrow: from it
-// out, the wrappers take any handler.
+/** Any handler: `drizzleHandler`'s `Omit` cannot narrow the slices' handler types. */
 type Handler = (message: any, context: any) => any
 
 /** Silent, unless `TEST_LOG_LEVEL` asks for the handlers' log lines. */

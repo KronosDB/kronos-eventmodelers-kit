@@ -1,13 +1,9 @@
 import { mergeStatuses } from "#kit"
 import type { EventProcessor, Sequence } from "@kronos-ts/core"
 
-// Every context the app runs, in the three places below: its handlers (`app`), its procedures and its statuses. A new context
-// adds a line to each; `main.ts` never names one.
-
 /**
- * The app's handlers: the sum of every context's three lists. Each context is called once, with core's
- * `eventProcessor` (the log, tokens and unit of work applied) and core's `deadLettering` (the dead-letter queue
- * applied), and its lists are spread into the app's. `main.ts` builds those two and wraps what comes back.
+ * The app's handlers: the sum of every context's three lists. A new context adds a line here, to `router` and to
+ * `statuses`; `main.ts` never names one.
  */
 export const app = (
   eventProcessor: (name: string) => EventProcessor,
@@ -19,8 +15,6 @@ export const app = (
     eventHandlers: [],
   }
 }
-
-// HTTP only: `kronos()` never sees these, and a test of a handler does not need them.
 
 /**
  * Every context's procedures, one router per context, under the context's name (so it is in every operation id: two

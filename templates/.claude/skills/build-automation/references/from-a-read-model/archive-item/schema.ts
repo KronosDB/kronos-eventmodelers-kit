@@ -1,7 +1,6 @@
 import { index, pgTable, uuid } from "drizzle-orm/pg-core"
 
-// The automation's own todo list: one row per item in a cart, keyed by item so every write is absolute. Private to
-// this slice: nothing else reads it, and it is written and read on this slice's processor only.
+/** The automation's own todo list, one row per item in a cart; private to this slice and its processor. */
 export const archiveItemCarts = pgTable(
   "archive_item_carts",
   {

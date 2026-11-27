@@ -1,8 +1,5 @@
 import type { Assertion, Outcome } from "@kronos-ts/test"
 
-// The kit's own testing convention. The grammar is @kronos-ts/test's —
-// `fixture(…).given(…).when(…).then(…)` and storylines — and the app a test runs is built by `testInfrastructure` (test/).
-
 /**
  * The command was refused with this rejection: `{ ok: false, rejection: code, ...facts }`.
  * Pass the facts too to pin them; leave them out to claim only the code.
