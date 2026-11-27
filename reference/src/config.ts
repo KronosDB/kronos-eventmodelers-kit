@@ -103,12 +103,12 @@ export const queryBus = pipe(
  * Kronos's `eventProcessor` with this process's stores applied: the log, tokens in Postgres, and a batch's read-model
  * writes and its token commit in one transaction. A slice gives it only a name, and shapes its processor itself.
  */
-export const eventProcessor = (name: string): EventProcessor =>
+export const eventProcessor = (name: string) =>
   coreEventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(unitOfWork, pg))
 
 /** Kronos's `deadLettering` with this process's dead-letter queue applied (in Postgres): a slice gives it only its
  * processor and its lanes. */
-export const deadLettering = (processor: EventProcessor, sequence: Sequence): EventProcessor =>
+export const deadLettering = (processor: EventProcessor, sequence: Sequence) =>
   coreDeadLettering(processor, postgresDeadLetterQueue(pg), sequence)
 
 /** Closes everything above, once the app has stopped: KronosDB after draining both buses' in-flight work. */
