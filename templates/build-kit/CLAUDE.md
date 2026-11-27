@@ -37,13 +37,14 @@ src/config.ts   the infrastructure, every piece built and configured here and no
                 `eventProcessor` (the log, tokens and unit of work applied) and `deadLettering` (the dead-letter queue
                 applied), Postgres, KronosDB, the event store, the buses, and `close`. There is no local or in-memory
                 mode: locally it is the same file over `bun run infra:up`
+src/server.ts   the HTTP side: `listen(running)` serves every context's procedures (port, API docs, `identify`)
 src/migrate.ts  the read models' migrations, applied at boot from `config.ts`
 src/telemetry.ts the log, and the OTLP exporter when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
 src/main.ts     the final wiring: `const handlers = app(eventProcessor, deadLettering)`, the app's three lists from
                 `src/slices/index.ts`; then `kronos({ … })`, a list for each kind at least one slice has
                 (`handlers.commandHandlers.map(…)`), each `handler` piped through the wrappers its kind shares (`ctx.db`
                 for queries and event handlers, validation, correlation, logging, tracing) and handed the log and the
-                buses from `config.ts`, written out in place; then the HTTP server and shutdown. It names no context
+                buses from `config.ts`, written out in place; then `listen(running)` and shutdown. It names no context
                 and no slice and builds no infrastructure. No type annotations: everything is inferred from the
                 handlers. The starter has no slice, so it runs `kronos({})`
 src/env.ts      every environment variable, typed, parsed once and exported as `env`. `DATABASE_URL` and

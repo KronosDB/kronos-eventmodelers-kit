@@ -2,12 +2,9 @@ import { drizzleHandler, origin, pipe, untraced } from "#kit"
 import { correlatingHandler, kronos, loggingHandler, messageOrigin, validatingHandler } from "@kronos-ts/core"
 import { otlpHandler } from "@kronos-ts/otlp"
 import { postgresHandler } from "@kronos-ts/postgres"
-import { identify } from "./app/auth"
-import { serve } from "./app/http"
 import {
   close,
   commandBus,
-  context,
   deadLettering,
   eventProcessor,
   eventStore,
@@ -17,8 +14,8 @@ import {
   pg,
   queryBus,
 } from "./config"
-import { env } from "./env"
-import { app, router, statuses } from "./slices"
+import { listen } from "./server"
+import { app } from "./slices"
 
 // The final wiring: the app's handlers (src/slices/index.ts) wired to the infrastructure (src/config.ts) and run.
 const handlers = app(eventProcessor, deadLettering)
@@ -71,16 +68,7 @@ const running = kronos({
 })
 // Every handler is subscribed now; wait until KronosDB routes to them before taking requests.
 await kdb.start()
-const server = await serve(running, { router, statuses }, {
-  log,
-  exporter,
-  port: env.PORT,
-  // The API reference at /docs: in development, unless API_DOCS says otherwise.
-  docs: env.API_DOCS ?? env.NODE_ENV === "development",
-  // Who is asking, and who may call what: src/app/auth.ts, the one place the app decides it.
-  identify,
-})
-log.info("listening", { url: String(server.url), events: `KronosDB ${context}`, tracing: exporter ? env.OTEL_EXPORTER_OTLP_ENDPOINT : "off" })
+const server = await listen(running)
 
 const shutdown = async () => {
   await server.stop()
