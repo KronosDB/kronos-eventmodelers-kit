@@ -83,17 +83,17 @@ handlers in three lists, `{ commandHandlers, queryHandlers, eventHandlers }`, an
 of. A context's `index.ts` exports a function returning the sum of its slices' lists: each of its three lists spreads
 the lists of that kind of every slice that has one (`commandHandlers: [...addItem().commandHandlers, ...publish.commandHandlers]`),
 and a slice that builds a processor is called once, into a const, so its lists share it. `src/slices/index.ts` sums
-the contexts the same way, one line per context in `handlers` (beside its `router` and `statuses`). `main.ts` builds the infrastructure, takes the app's three lists from there
-(`const app = handlers((name) => eventProcessor(name, eventStore, …), (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence))`,
-core's `eventProcessor` applied to the log, tokens and unit of work, and core's `deadLettering` to the dead-letter
-queue, in place), and hands `kronos({ commandHandlers, queryHandlers, eventHandlers })` each of them
+the contexts the same way, one line per context in `handlers` (beside its `router` and `statuses`). `src/config.ts` builds and configures
+the infrastructure: the log, the event store, the buses, Postgres, and core's `eventProcessor`
+and `deadLettering` with the stores and the dead-letter queue applied. `main.ts` is the final wiring: it takes the
+app's three lists from `src/slices/index.ts` (`const app = handlers(eventProcessor, deadLettering)`) and hands `kronos({ commandHandlers, queryHandlers, eventHandlers })` each of them
 (`app.commandHandlers.map(…)`), mapped over in place:
 every `handler` piped through its kind's wrappers, innermost first (the read-model database as `ctx.db` for queries
 and event handlers, validation, correlation, logging, tracing), and handed the log and the buses. Nothing is grouped
 to be taken apart again: a slice, a context and the app each expose the same three lists. `main.ts` has no type
 annotations: TypeScript infers everything from the handlers that exist. An empty list has no type to infer, so a kind
 with no slice has no list there, and the starter, with no context, runs `kronos({})`; the first slice of a kind adds
-its list. The infrastructure exists only there. No slice takes
+its list. The infrastructure exists only in `config.ts`. No slice takes
 the database or puts a wrapper over its handlers for it. A slice may still put a wrapper of its own over its handlers,
 which sits inside those. HTTP needs nothing from outside, so `router` and `statuses` are
 plain values beside each function, merged per context and per app; they never enter `kronos()`. `src/app/http.ts`

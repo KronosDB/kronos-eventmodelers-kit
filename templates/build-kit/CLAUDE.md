@@ -33,16 +33,18 @@ src/kit/        the conventions slices follow, nothing more: `result`/`rejection
                 own types
 src/app/http.ts the HTTP edge: `serve(app, { router, statuses }, options)` (statuses, problem documents, correlation,
                 the request span)
-src/main.ts     the production app, top to bottom: KronosDB, Postgres and, when `OTEL_EXPORTER_OTLP_ENDPOINT` is
-                set, OTLP; then `const app = handlers(…)`, the app's three lists from `src/slices/index.ts`, given
-                core's `eventProcessor` (the log, tokens and unit of work applied) and core's `deadLettering` (the
-                dead-letter queue applied); then `kronos({ … })`, a list for each kind at least one slice has
+src/config.ts   the infrastructure, every piece built and configured here and nowhere else: KronosDB, Postgres
+                (migrated at boot) and, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, OTLP; the log, the event store,
+                the buses, core's `eventProcessor` (the log, tokens and unit of work applied) and core's
+                `deadLettering` (the dead-letter queue applied), and `close`. There is no local or in-memory mode:
+                locally it is the same file over `bun run infra:up`
+src/main.ts     the final wiring: `const app = handlers(eventProcessor, deadLettering)`, the app's three lists from
+                `src/slices/index.ts`; then `kronos({ … })`, a list for each kind at least one slice has
                 (`app.commandHandlers.map(…)`), each `handler` piped through the wrappers its kind shares (`ctx.db`
                 for queries and event handlers, validation, correlation, logging, tracing) and handed the log and the
-                buses, written out in place. It never names a context. No type annotations: everything is inferred
-                from the handlers. The starter has no slice, so it runs `kronos({})`. The
-                infrastructure exists only here. There is no local or in-memory mode: locally it is the same file
-                over `bun run infra:up`
+                buses from `config.ts`, written out in place; then the HTTP server and shutdown. It names no context
+                and no slice and builds no infrastructure. No type annotations: everything is inferred from the
+                handlers. The starter has no slice, so it runs `kronos({})`
 src/env.ts      every environment variable, typed, parsed once and exported as `env`. `DATABASE_URL` and
                 `KRONOSDB_HOST` are required
 test/           `testInfrastructure({ db? })`: the same infrastructure in memory (a fresh Postgres database with
@@ -148,10 +150,7 @@ everything from the handlers that exist. An empty list has no type to infer, so 
 `kronos({ … })`, and an app with no slice runs `kronos({})`. With every kind, it reads:
 
 ```ts
-const app = handlers(
-  (name) => eventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(unitOfWork, pg)),
-  (processor, sequence) => deadLettering(processor, postgresDeadLetterQueue(pg), sequence),
-)
+const app = handlers(eventProcessor, deadLettering)
 const running = kronos({
   commandHandlers: app.commandHandlers.map((handler) => ({
     ...handler,
@@ -200,7 +199,7 @@ const running = kronos({
 ```
 
 The first slice of a kind adds that kind's list to `kronos({ … })`, exactly as above; every name it uses is already
-imported in `main.ts`. A new context gets an `index.ts` of its own and, in `src/slices/index.ts`, a line in each of
+imported in `main.ts`, from `config.ts`. A new context gets an `index.ts` of its own and, in `src/slices/index.ts`, a line in each of
 the three places: in `handlers` its call into a const
 (`const accountsLoginHandlers = accountsLogin(eventProcessor, deadLettering)`) and one spread in each of the app's
 lists it has handlers for (`[...understandingEventsourcingHandlers.commandHandlers, ...accountsLoginHandlers.commandHandlers]`);
