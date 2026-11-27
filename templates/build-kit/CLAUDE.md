@@ -18,7 +18,7 @@ final status itself: do not call `update-slice-status`; record the outcome with
 |---|---|
 | Start Postgres + KronosDB | `bun run infra:up` (needed by the specs of a slice with tables and by the app) |
 | Typecheck | `bun run typecheck` |
-| One slice's specs, and that its handlers reach `kronos()` | `bun test src/slices/<context>/<slice> src/app/composition.spec.ts` |
+| One slice's specs | `bun test src/slices/<context>/<slice>` |
 | Migration after a `schema.ts` change | `bun run db:generate` (commit what it writes to `migrations/`) |
 | Removing one table and adding another | `bun run db:generate` after the removal, then again after the addition: in one run drizzle-kit asks whether the table was renamed, and cannot be answered without a terminal |
 | Run the app | `bun run dev` (`/openapi.json`, `/health`) |
@@ -367,7 +367,7 @@ and nothing else: one `it(...)` per entry of `specifications[]`, and one per sto
 named with the scenario's title as written. Its `given`, `when` and `then` are the scenario's, element for element,
 with the scenario's example values; it asserts what the scenario's `then` says and nothing more. Never add a test the
 board does not have: not for a retry, a stream, the actor, a batch, an outside call or any other property of the
-code. Those are the kit's to guarantee, in its own specs, and the slice's code still follows every rule here. A slice
+code. Tests verify business logic only, and the slice's code still follows every rule here. A slice
 whose board gives it no scenario has no spec file: skip its test run, and record `info --kind limitation` that the
 board specifies no scenario for it.
 

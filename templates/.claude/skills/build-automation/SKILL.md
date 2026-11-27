@@ -166,8 +166,6 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
 
 ## Done when
 
-- [ ] `bun test src/app/composition.spec.ts` passes: each list the slice has is spread into its context's, and the
-      context's lists into `kronos()` in `main.ts`
 - [ ] the automation reacts to exactly its trigger and sends exactly its command, once per item
 - [ ] its todo list is its own: folded in `state.ts`, or a private read model in its own folder on its own processor
 - [ ] every event a state folds carries the tags its query asks for

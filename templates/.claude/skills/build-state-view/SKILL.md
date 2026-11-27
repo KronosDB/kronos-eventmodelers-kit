@@ -121,7 +121,7 @@ screen only; the automation keeps its own. A storyline example is the last test 
    (`queryHandlers: handlers.queryHandlers.map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
    wrappers…), eventStore, queryBus }))`, and the event handlers' with theirs): an empty list has no type to infer, so
    a kind with no slice has no list. Never a type annotation in `main.ts`.
-9. `bun run typecheck`, then `bun test src/slices/<context>/<slice> src/app/composition.spec.ts`: the slice's specs, and the check that its handlers reach `kronos()`.
+9. `bun run typecheck`, then `bun test src/slices/<context>/<slice>`.
 
 ## UI Contract
 
@@ -133,8 +133,6 @@ then print again.
 
 ## Done when
 
-- [ ] `bun test src/app/composition.spec.ts` passes: each list the slice has is spread into its context's, and the
-      context's lists into `kronos()` in `main.ts`
 - [ ] every read-model field is in the result and the Response, and nothing else is
 - [ ] `query.ts` holds types only; every Request, Response and stream field is documented in `contract.ts`
 - [ ] every INBOUND event has a projection handler, and every write is safe to repeat

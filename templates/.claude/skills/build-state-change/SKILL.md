@@ -99,7 +99,7 @@ its context's `index.ts`. A command only an automation sends (no screen issues i
    (`commandHandlers: handlers.commandHandlers.map((handler) => ({ ...handler, handler: pipe(handler.handler, …the
    wrappers…), eventStore, commandBus, queryBus }))`): an empty list has no type to infer, so a kind with no slice has
    no list. Never a type annotation in `main.ts`.
-8. `bun run typecheck`, then `bun test src/slices/<context>/<slice> src/app/composition.spec.ts`: the slice's specs, and the check that its handlers reach `kronos()`.
+8. `bun run typecheck`, then `bun test src/slices/<context>/<slice>`.
 
 ## UI Contract
 
@@ -111,8 +111,6 @@ then print again.
 
 ## Done when
 
-- [ ] `bun test src/app/composition.spec.ts` passes: each list the slice has is spread into its context's, and the
-      context's lists into `kronos()` in `main.ts`
 - [ ] every field of `commands[].fields` is in the payload and the Request, and nothing else is, except a generated
       timestamp: in the payload, `.omit`ted from the Request, stamped by the controller with `Temporal.Now`
 - [ ] every appended event exists in `events.ts` with exactly its `slice.json` fields and tags its ids

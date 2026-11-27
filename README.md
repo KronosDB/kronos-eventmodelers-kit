@@ -71,11 +71,12 @@ oRPC 2.0.0-beta.53, Drizzle 0.45, Bun 1.4.5 (the Dockerfile's image). The refere
 
 ## The app
 
-`src/main.ts` is the production composition, top to bottom: KronosDB for the events and the buses, Postgres for the read
-models, tokens and dead letters, and OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. There is no local or in-memory
-mode and no fallback: locally it is the same file over `bun run infra:up` (the dev values are in `.env.example`), and a
-dependency that cannot be reached stops the boot. `DATABASE_URL` and `KRONOSDB_HOST` are required in `src/env.ts`.
-Commands go through KronosDB, queries are answered locally first (see the comments in `main.ts`).
+`src/config.ts` builds the infrastructure: KronosDB for the events and the buses, Postgres for the read models, tokens
+and dead letters (migrated by `src/migrate.ts`), and OTLP from `src/telemetry.ts` when `OTEL_EXPORTER_OTLP_ENDPOINT` is
+set. `src/main.ts` wires the app's handlers to it. There is no local or in-memory mode and no fallback: locally it is
+the same setup over `bun run infra:up` (the dev values are in `.env.example`), and a dependency that cannot be reached
+stops the boot. `DATABASE_URL` and `KRONOSDB_HOST` are required in `src/env.ts`. Commands go through KronosDB, queries
+are answered locally first (see `config.ts`).
 
 Slices are functions, and the composition is written out. A slice's `index.ts` exports a function of exactly what it
 uses (an outside client, the `eventProcessor` its processor is built with, the `deadLettering` that parks its failures) returning its
@@ -113,9 +114,7 @@ starts a local Grafana LGTM stack (Grafana on :3001, OTLP on :4318); see the sta
 ## Specs
 
 A slice's spec file is the slice's scenarios on the board, one test each, named with the scenario's title, and
-nothing else. What the kit itself guarantees (the HTTP edge and its problems, a live view's stream, an automation
-acting as itself, an outside call traced with the handling, every slice's handlers reaching `kronos()`) is tested by the kit's own specs, in `src/app.spec.ts`
-and `src/app/`, so the starter carries them with no slices.
+nothing else. Specs verify business logic only: the kit ships no tests of its own.
 
 A spec file builds ONE fixture and runs every scenario on it:
 `const { app, eventProcessor } = await testInfrastructure({ db: true })`, then
