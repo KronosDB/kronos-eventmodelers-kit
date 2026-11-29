@@ -10,6 +10,8 @@ Run as many instances as you like against the same KronosDB and Postgres: Kronos
 processor runs on one instance at a time, and the first instance to start runs the migrations while the others
 wait.
 
+Needs Bun 1.4 or later and Docker with Compose. With Podman instead, start the same file with `podman compose up -d`.
+
 ```bash
 bun install
 cp .env.example .env      # the dev values for infra:up; DATABASE_URL and KRONOSDB_HOST have no default
@@ -50,7 +52,7 @@ docker run -p 3000:3000 -e DATABASE_URL=… -e KRONOSDB_HOST=… app
 ```
 
 The image runs `src/main.ts` on Bun with its production dependencies; migrations run at boot. It needs a KronosDB
-(0.14 or later) and a Postgres; `src/env.ts` lists every setting.
+(0.17 or later) and a Postgres; `src/env.ts` lists every setting.
 
 ## Logs and traces
 
