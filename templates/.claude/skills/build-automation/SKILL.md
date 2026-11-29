@@ -48,6 +48,12 @@ the id it is keyed by. That is enough when the model allows one open item at a t
 one it closes; if the model's closing event cannot (no id of the request it closes), do not invent the field: build
 what the model says and record `npx @eventmodelers/cli info "<closing event> cannot say which request it closes" --kind limitation`.
 
+**When several events can complete the condition** (the automation acts once something holds, and more than one
+event can be the one that makes it hold), each event gets its own handler, and every handler loads the same state,
+keyed by what the condition is about, and sends only when the condition holds. Every one of those events is tagged
+with that id, the processor's lanes follow it, and the command's fields (any token, any timestamp) come from the
+state, never from whichever event arrived, so every trigger sends the same command.
+
 **Time** in an automation's decision (a reminder after 24 hours, a timeout) is the unit of work's instant as a
 Temporal value, never the wall clock: see "Time" in `.build-kit/CLAUDE.md` and `/build-state-change`'s
 `references/time/`.
@@ -107,8 +113,9 @@ every query and event handler through `drizzleHandler` so it gets `ctx.db`, in t
 1. **Trigger.** The event that starts it: the todo list's INBOUND event that adds an item (or the event named in
    the specs' `when`). A TRANSLATION reacts to an external system's event: model that event in `events.ts` as it
    arrives, and translate it into the internal command.
-2. **State.** `state({ id, tags, evolve })`, usually keyed by the trigger's id (`idAttribute` on the trigger or the command
-   is a hint; otherwise the id the payload is about). Fold the todo list's INBOUND events and the event that closes
+2. **State.** `state({ id, tags, evolve })`, usually keyed by the trigger's id, or by what the condition is about when
+   several events can trigger it (`idAttribute` on the trigger or the command is a hint; otherwise the id the payload
+   is about). Fold the todo list's INBOUND events and the event that closes
    the item (the command's own event, usually). Every event it folds must be tagged with that id — see "Tags" in
    `.build-kit/CLAUDE.md`. Fold only what the trigger's payload does not carry (often only whether the item is closed),
 with a typed, real initial value and no `null`: see "State holds facts, never placeholders" in
@@ -125,6 +132,8 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
    where the trigger carries it, and anything the command's outside call needs made (a token) derived from the
    trigger. A generated timestamp on the command is taken from the trigger too, so a repeat sends the same value: a timestamp
    field the trigger carries, else `Temporal.Instant.fromEpochMilliseconds(trigger.timestamp).toString()`, never `Temporal.Now`.
+   When several events can trigger it, all of these come from the state instead, so every trigger sends the same
+   command.
    The automation never calls outside the system itself: its command's handler does. Never read a table
    through `ctx.query`:
    a query is its own task and does not see what this batch wrote.
@@ -166,7 +175,9 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
 
 ## Done when
 
-- [ ] the automation reacts to exactly its trigger and sends exactly its command, once per item
+- [ ] the automation reacts to exactly its triggers and sends exactly its command, once per item
+- [ ] with several triggers: one handler each, one state keyed by what the condition is about, the command's fields
+      from that state
 - [ ] its todo list is its own: folded in `state.ts`, or a private read model in its own folder on its own processor
 - [ ] every event a state folds carries the tags its query asks for
 - [ ] the command's handler appends nothing when the item is closed already (a second send lands once)
