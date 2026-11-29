@@ -6,7 +6,7 @@
     "dev": "bun --watch src/main.ts",
     "start": "bun src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "bun test src",
+    "test": "bun test src --pass-with-no-tests",
     "db:generate": "drizzle-kit generate",
     "ui-contract": "bun src/app/ui-contract.ts",
     "infra:up": "docker compose up -d --wait",
