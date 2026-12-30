@@ -1,6 +1,5 @@
 import { doublePrecision, index, pgTable, text, uuid } from "drizzle-orm/pg-core"
 
-// One row per item in a cart. Every write is absolute (insert-if-absent, delete), so replaying an event is harmless.
 export const cartItems = pgTable(
   "cart_items",
   {

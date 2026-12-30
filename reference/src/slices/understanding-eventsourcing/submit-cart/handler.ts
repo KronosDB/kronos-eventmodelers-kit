@@ -4,7 +4,6 @@ import { CartSubmitted } from "../events"
 import { SubmitCart } from "./command"
 import { Submission } from "./state"
 
-/** Submit once; the total is the products' prices summed (the model maps totalPrice from orderedProducts). */
 export const handle = commandHandler(SubmitCart, async ({ payload: p }, ctx: CommandContext) => {
   const submission = await ctx.load(Submission, { aggregateId: p.aggregateId })
   if (submission.submitted) return { ok: true }

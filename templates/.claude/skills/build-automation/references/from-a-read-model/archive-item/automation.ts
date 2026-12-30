@@ -6,13 +6,8 @@ import { ArchiveItem } from "./command"
 import { projection } from "./projection"
 import { archiveItemCarts } from "./schema"
 
-/**
- * When a product's price changes, every cart holding it archives it: the customer re-adds it at the new price.
- *
- * The carts come from this slice's own read model, not a fold: folding every add and removal of a popular product on
- * each price change would read without bound. Each ArchiveItem still decides against its own cart. The read model's
- * handlers come first: the slice's index.ts puts them all on its one processor, in this order.
- */
+// A read model, not a fold: folding every add and removal of a popular product on each price change would read
+// without bound. Its handlers come first, so the rows are current up to the very PriceChanged being handled.
 export const automation = [
   ...projection,
   eventHandler(PriceChanged, async ({ payload: p }, ctx: EventContext) => {

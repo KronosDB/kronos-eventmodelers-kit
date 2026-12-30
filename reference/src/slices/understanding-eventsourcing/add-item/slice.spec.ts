@@ -6,12 +6,9 @@ import { CartCreated, ItemAdded } from "../events"
 import { AddItem } from "./command"
 import { addItem } from "."
 
-// The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
-
 const { app } = await testInfrastructure()
 const scenarios = fixture(app(addItem()))
 
-// Every scenario shares the app, so each one uses ids of its own.
 const item = (aggregateId: string) => ({
   aggregateId,
   itemId: Bun.randomUUIDv7(),

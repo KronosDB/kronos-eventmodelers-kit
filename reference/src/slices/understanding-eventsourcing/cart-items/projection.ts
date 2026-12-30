@@ -5,7 +5,6 @@ import { CartCleared, ItemAdded, ItemArchived, ItemRemoved } from "../events"
 import { GetCartItems, type CartItemsUpdate } from "./query"
 import { cartItems } from "./schema"
 
-/** The columns a subscriber sees: the view's item, nothing of the row's bookkeeping. */
 const item = {
   itemId: cartItems.itemId,
   productId: cartItems.productId,
@@ -14,12 +13,7 @@ const item = {
   price: cartItems.price,
 }
 
-/**
- * The write side: an item in, an item out, every item out. The view streams (the cart screen changes while it is
- * open: an automation archives items), so each write returns what it changed and emits it to the cart's subscribers.
- * A write that changed nothing returns nothing, so a replayed event emits nothing. Updates leave after the batch
- * commits. The slice's index.ts puts them on its processor.
- */
+// Each write emits only what it returns: a replayed event changes nothing, so it emits nothing.
 export const projection = [
   eventHandler(ItemAdded, async ({ payload: p }, ctx: EventContext) => {
     const added = await ctx.db

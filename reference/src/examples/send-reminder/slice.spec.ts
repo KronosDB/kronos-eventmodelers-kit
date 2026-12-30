@@ -6,9 +6,7 @@ import { SendReminder } from "./command"
 import { ReminderSent } from "./events"
 import { sendReminder } from "."
 
-// The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
-
-// The app's clock, shared by every scenario and moved only by `advance` (in milliseconds).
+// One clock for every scenario, moved only by `advance`, which takes milliseconds.
 const clock = advanceableClock()
 const { app } = await testInfrastructure({ clock })
 const scenarios = fixture(app(sendReminder()))

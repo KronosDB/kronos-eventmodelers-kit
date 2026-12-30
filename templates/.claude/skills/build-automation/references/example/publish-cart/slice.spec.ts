@@ -7,16 +7,12 @@ import { publishCart } from "."
 import { handle } from "./handler"
 import type { CartPublisher } from "./publisher"
 
-// The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
-
-// A stand-in for the outside system, run in the trace it is handed.
 const stub: CartPublisher = { publish: (_cart, ctx) => ctx.trace.run("cart-publisher.publish", async () => {}) }
-// The command's decisions run on its handler alone, so the automation does not act on a given CartSubmitted first.
+// On the handler alone: with the automation running too, it would act on a given CartSubmitted before the decision.
 const decisions = fixture((await testInfrastructure()).app({ commandHandlers: [handle(stub)], queryHandlers: [], eventHandlers: [] }))
-const { app, eventProcessor, deadLettering } = await testInfrastructure()
-const scenarios = fixture(app(publishCart(stub, eventProcessor, deadLettering)))
+const { app, eventProcessor, deadLetterQueue } = await testInfrastructure()
+const scenarios = fixture(app(publishCart(stub, eventProcessor, deadLetterQueue)))
 
-// Scenarios share the app, so each submits a cart of its own.
 const submitted = (aggregateId: string) => ({
   aggregateId,
   orderedProducts: [{ productId: Bun.randomUUIDv7(), price: 49.9 }],

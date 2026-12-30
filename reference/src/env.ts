@@ -10,6 +10,8 @@ import { z } from "zod"
 export const Env = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(3000),
   DATABASE_URL: z.url(),
+  /** Connections this instance may hold. Each segment it handles commits its batches on one: see the README. */
+  DATABASE_POOL_SIZE: z.coerce.number().int().min(2).default(20),
   KRONOSDB_HOST: z.string().min(1),
   KRONOSDB_PORT: z.coerce.number().int().min(1).max(65535).default(50051),
   KRONOSDB_CONTEXT: z.string().default("default"),

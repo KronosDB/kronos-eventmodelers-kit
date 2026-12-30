@@ -28,19 +28,21 @@ final status itself: do not call `update-slice-status`; record the outcome with
 ```
 src/kit/        the conventions slices follow, nothing more: `result`/`rejection` (command.ts), `documented`/
                 `problemsOf`/`statusesOf`/`mergeStatuses` (contract.ts), `refuse` (controller.ts),
-                `CommandContext`/`QueryContext`/`EventContext`, `drizzleHandler` (`ctx.db`), `untraced`, `pipe`; and
+                `CommandContext`/`QueryContext`/`EventContext`, `drizzleHandler` (`ctx.db`), `untraced`, `pipe`,
+                `automationRetryDelay` (how long an automation's parked lane waits before it is tried again) and
+                `startingSegments` (how many segments a segmented processor starts with); and
                 testing.ts: the `rejected(code)` assertion. kronos-ts, oRPC and Drizzle are used directly, with their
                 own types
 src/app/http.ts the HTTP edge: `serve(app, { router, statuses }, options)` (statuses, problem documents, correlation,
                 the request span)
 src/config.ts   the infrastructure, every piece built and configured here and nowhere else: core's
-                `eventProcessor` (the log, tokens and unit of work applied) and `deadLettering` (the dead-letter queue
-                applied), Postgres, KronosDB, the event store, the buses, and `close`. There is no local or in-memory
+                `eventProcessor` (the log, tokens and unit of work applied), `deadLetterQueue` (the app's dead-letter
+                queue), Postgres, KronosDB, the event store, the buses, and `close`. There is no local or in-memory
                 mode: locally it is the same file over `bun run infra:up`
 src/server.ts   the HTTP side: `listen(running)` serves every context's procedures (port, API docs, `identify`)
 src/migrate.ts  the read models' migrations, applied at boot from `config.ts`
 src/telemetry.ts the log, and the OTLP exporter when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
-src/main.ts     the final wiring: `const handlers = app(eventProcessor, deadLettering)`, the app's three lists from
+src/main.ts     the final wiring: `const handlers = app(eventProcessor, deadLetterQueue)`, the app's three lists from
                 `src/slices/index.ts`; then `kronos({ … })`, a list for each kind at least one slice has
                 (`handlers.commandHandlers.map(…)`), each `handler` piped through the wrappers its kind shares (`ctx.db`
                 for queries and event handlers, validation, correlation, logging, tracing) and handed the log and the
@@ -50,7 +52,7 @@ src/main.ts     the final wiring: `const handlers = app(eventProcessor, deadLett
 src/env.ts      every environment variable, typed, parsed once and exported as `env`. `DATABASE_URL` and
                 `KRONOSDB_HOST` are required
 test/           `testInfrastructure({ db? })`: the same infrastructure in memory (a fresh Postgres database with
-                `db: true`), its `eventProcessor` and `deadLettering`, and `app(handlers)`, which takes a slice's
+                `db: true`), its `eventProcessor` and `deadLetterQueue`, and `app(handlers)`, which takes a slice's
                 three lists and writes out `main.ts`'s composition again over them: the same wrappers and `kronos()`,
                 handed to `fixture()` once per spec file
 src/slices/
@@ -87,9 +89,9 @@ What a slice may take, each only when it uses it, always in this order and under
 - `eventProcessor: (name: string) => EventProcessor`, when it has event handlers: core's `eventProcessor` with the
   log, tokens and unit of work already applied. The slice names and shapes its own processor with it
   (`batched(eventProcessor("cart-items"), 100)`) and puts every event handler on it;
-- `deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor`, when its processor dead-letters: core's
-  `deadLettering` with the app's dead-letter queue already applied. The slice gives it only its processor and its
-  lanes (`deadLettering(concurrent(…, perCart), perCart)`) and never sees the queue.
+- `deadLetterQueue: SequencedDeadLetterQueue`, when its processor dead-letters: the app's dead-letter queue. The
+  slice calls core's `deadLettering` and `retrying` itself, so its `index.ts` shows what a failure does there (see "A
+  slice's processor").
 Nothing else. A slice never takes the database and never puts a wrapper over its handlers for it: `main.ts` pipes
 every query and event handler through `drizzleHandler` so it gets `ctx.db`, in the handling's transaction, so a slice with tables returns its handlers as they
 are (`cartItems = (eventProcessor) => ({ commandHandlers: [], queryHandlers: [handle], eventHandlers: … })`). A decision takes nothing: `addItem()`. HTTP needs nothing from outside (a
@@ -109,11 +111,11 @@ where its list is spread:
 ```ts
 export const understandingEventsourcing = (
   eventProcessor: (name: string) => EventProcessor,
-  deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
+  deadLetterQueue: SequencedDeadLetterQueue,
 ) => {
   const cart = cartItems(eventProcessor)
   const archive = archiveItem(eventProcessor)
-  const publish = publishCart(publisher, eventProcessor, deadLettering)
+  const publish = publishCart(publisher, eventProcessor, deadLetterQueue)
   return {
     commandHandlers: [
       ...addItem().commandHandlers,
@@ -133,11 +135,8 @@ export const statuses = mergeStatuses(addItemStatuses, submitCartStatuses)
 `router` and `statuses`:
 
 ```ts
-export const app = (
-  eventProcessor: (name: string) => EventProcessor,
-  deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
-) => {
-  const understandingEventsourcingHandlers = understandingEventsourcing(eventProcessor, deadLettering)
+export const app = (eventProcessor: (name: string) => EventProcessor, deadLetterQueue: SequencedDeadLetterQueue) => {
+  const understandingEventsourcingHandlers = understandingEventsourcing(eventProcessor, deadLetterQueue)
   return {
     commandHandlers: [...understandingEventsourcingHandlers.commandHandlers],
     queryHandlers: [...understandingEventsourcingHandlers.queryHandlers],
@@ -152,7 +151,7 @@ everything from the handlers that exist. An empty list has no type to infer, so 
 `kronos({ … })`, and an app with no slice runs `kronos({})`. With every kind, it reads:
 
 ```ts
-const handlers = app(eventProcessor, deadLettering)
+const handlers = app(eventProcessor, deadLetterQueue)
 const running = kronos({
   commandHandlers: handlers.commandHandlers.map((handler) => ({
     ...handler,
@@ -203,7 +202,7 @@ const running = kronos({
 The first slice of a kind adds that kind's list to `kronos({ … })`, exactly as above; every name it uses is already
 imported in `main.ts`, from `config.ts`. A new context gets an `index.ts` of its own and, in `src/slices/index.ts`, a line in each of
 the three places: in `app` its call into a const
-(`const accountsLoginHandlers = accountsLogin(eventProcessor, deadLettering)`) and one spread in each of the app's
+(`const accountsLoginHandlers = accountsLogin(eventProcessor, deadLetterQueue)`) and one spread in each of the app's
 lists it has handlers for (`[...understandingEventsourcingHandlers.commandHandlers, ...accountsLoginHandlers.commandHandlers]`);
 its router under the context's camelCase name in `router` (`accountsLogin: accountsLoginRouter`, never a quoted key:
 the key is in every operation id, `accountsLogin.signUp`); and its `statuses` in `mergeStatuses(…)`. A new context
@@ -371,8 +370,14 @@ first introduced, thinking of every state that will fold it, not only this slice
 tag added later does not reach the events already in the log. A model attribute such as `tag: true` is not the
 rule; tag every id a state is, or will plausibly be, keyed by.
 
-**Comments are short.** A declaration that needs explaining gets a short doc comment (`/** … */`); anything else gets
-one `//` line at most. Never a block of `//` lines, and no commented-out code.
+**A comment is only for what is not obvious.** The board documents what a slice does, and the code is its reflection:
+write a comment only where a careful reader of the code and the board would otherwise be surprised or break something
+(a workaround and what it works around, an order that matters, a security reason, an outside system's quirk, a limit
+whose reason is not visible, a reading of the model you had to assume), plainly, in a line or two. Never one that
+retells a scenario or a rejection, restates a name, a type or the code, repeats a rule of this file, labels the lines
+below it, or says what the code used to be. No commented-out code. Directives a tool reads (`@ts-expect-error`, a
+linter's ignore) stay, with their reason. The worked examples are written this way: where one has no comment, yours
+has none either.
 
 **Tests are the model's scenarios.** A slice's spec file translates the slice's scenarios on the board, all of them
 and nothing else: one `it(...)` per entry of `specifications[]`, and one per storyline (as its skill says), each
@@ -464,18 +469,18 @@ code cannot explain. Never narrate an event or a dispatch, never log a payload o
 
 `main.ts` pipes every handler of a kind through the same wrappers, once, in place: the read-model database (`ctx.db`,
 for queries and event handlers), validation, correlation, logging, tracing. Everything else a
-slice uses comes in as a parameter of its function: `eventProcessor` and `deadLettering` (see "A slice's
+slice uses comes in as a parameter of its function: `eventProcessor` and `deadLetterQueue` (see "A slice's
 `index.ts`") and, what only some slices need (a mail provider, a payment provider, a partner's API), a client. It is wired in the context, as `references/example/index.ts` and `publish-cart` do:
 - the slice declares what it needs as a type in its own folder, only the calls it makes, each taking the handling's
   context last (`type CartPublisher = { publish(cart, ctx: ClientContext): Promise<void> }`, `ClientContext` from
   `#kit`), and its function takes it first:
-  `export const publishCart = (publisher: CartPublisher, eventProcessor: …, deadLettering: …) => ({ … })`;
+  `export const publishCart = (publisher: CartPublisher, eventProcessor: …, deadLetterQueue: …) => ({ … })`;
 - the call is made by a **command handler**, never an event handler: the command is the decision to do something in
   the outside world, so its handler calls the system and then appends the event that records it. The slice's
   `handle` becomes a function of the client (`handle(publisher)`), and passes its own `ctx`:
   `await publisher.publish(cart, ctx)`. An automation only sends the command;
 - the context's `index.ts` builds the real client once (its settings from `env`) and hands it to every slice that
-  uses it: `publishCart(publisher, eventProcessor, deadLettering)`. Every call runs in a child span of the handling
+  uses it: `publishCart(publisher, eventProcessor, deadLetterQueue)`. Every call runs in a child span of the handling
   and carries that span's `traceparent`, so a trace never stops at the edge of the system:
   `ctx.trace.run("cart-publisher.publish", (span) => fetch(url, { headers: { traceparent: span.traceparent }, … }),
   { kind: SpanKind.CLIENT })`. It logs through
@@ -484,13 +489,33 @@ slice uses comes in as a parameter of its function: `eventProcessor` and `deadLe
 - the slice's spec hands it a stand-in that records nothing the scenarios do not assert (`{ publish: async () => {} }`
   run in `ctx.trace.run(…)`), so the scenarios run.
 The handler calls the outside system first and appends after: a fact is never recorded before the system has it.
-The call can be repeated (a crash before the append, an append that lost a race, the automation sending again), so
-it must be harmless twice: send the slice's own id as the call's idempotency key where the system takes one. A
+The call can be repeated (a crash before the append, an append that lost a race, the automation sending again, the
+processor trying a parked lane again), so it must be harmless twice: send the slice's own id as the call's idempotency key where the system takes one. A
 repeat must also send and record exactly what the first attempt did, so nothing the call needs is made up inside the
 handler: it comes in the command's payload. An automation that sends the command takes it from its trigger, and
 derives anything new from the trigger too (its `identifier`, keyed with a secret from `env` when it must not be
 guessable), never from randomness. When the board does not name the system, the context
 wires a stand-in that does nothing, with a comment saying so, and the choice is recorded with `info --kind decision`.
+
+**An answer or a failure.** An outside call ends in one of two ways, and the handler treats them differently:
+- **the system answered.** It did what was asked, or it decided not to: the card was declined, the address was
+  refused, the partner knows no such order. Either is a fact about the world, and asking again would be answered the
+  same way. The handler records the answer as the board's event for it and returns; that event closes the
+  automation's todo item, as the one for success does (its state folds both). The client's type says which answers
+  there are: its call resolves with them
+  (`charge(order, ctx): Promise<{ charged: true; chargeId: string } | { charged: false; reason: string }>`);
+- **the call failed.** The system could not be reached, timed out, answered something the client cannot read or is
+  not configured, or the code has a bug. Nothing is known, so nothing is recorded: the client throws, and neither the
+  command's handler nor the automation catches it. The processor parks the item's lane and makes the call again
+  later, by itself, until it gets an answer (see "A slice's processor").
+
+Never turn a failure into a fact or a rejection of your own invention (a "…Failed" event, a `SEND_FAILED` code): the
+item would be closed, or passed over, with the work not done, and nothing would try it again. Never catch an error
+only to log it. A client that reports a refusal by throwing an error of its own is caught for exactly that error,
+and everything else is thrown on. When the system can give an answer the board has no event for, do not invent the
+event: the command answers it as a rejection of its own and records nothing, the automation logs why it moves on
+(`ctx.log.warn`), and the gap is recorded with `info "<answer> has no event on the board: the item stays open" --kind
+limitation`. Worked example: `/build-automation`'s `references/outside-call/`.
 
 A projection never calls outside the system, and neither does an automation's event handler. It must write the same rows every time it replays from the start, and
 an outside answer can differ (and the call would be repeated) on every replay. What the outside system says comes in
@@ -498,6 +523,75 @@ as an event, through an automation, and the projection reads that event.
 
 A slice may also put a wrapper only it needs over its own handlers, closer to where they are used. Such a wrapper
 sits inside the ones `main.ts` adds: it sees `ctx.db`, and its effects are traced and logged with the handling.
+
+## A slice's processor
+
+A slice with event handlers builds its own processor in its `index.ts`, from `eventProcessor("<slice-folder>")` and
+kronos-ts's wrappers, written out: there is no shared builder, so the file shows how that slice's events are handled
+and what a failure does there. The name is the key the processor's place in the log is stored under: a new name reads
+the log from the start. Two things are decided for every processor: whether its work belongs to one key, and what a
+failure does.
+
+**Segmented by its key, from the day it is built.** A processor is one or more segments, each with its own place in
+the log and its own claim, and an event's segment follows from its key. kronos-ts spreads a segmented processor's
+segments over the instances that are running, and moves them when one starts or stops; an unsegmented processor is
+one segment, which one instance holds while the others wait for it. So a processor whose work belongs to one key is
+segmented by that key, with the count from `#kit`: `segmented(processor, startingSegments, perCart)`.
+
+The test: **every event the processor handles carries the key, and nothing it writes or reads is shared between two
+keys.** An automation that acts per cart passes: its state is loaded by the cart's id. A projection passes when each
+row belongs to one key and each handler touches only its key's rows (a cart's items). A processor fails it when a
+handler reads or writes across keys: a table that keeps a value unique among all of them, a list ordered across
+them, a count over everything, an automation that selects every cart holding a product. That processor is NOT
+segmented: it stays one segment, in log order, with the reason in one line above it
+(`// One segment, in log order: a price change reads the rows of every cart.`).
+
+What a segmented processor asks of you:
+- the key is a `Sequence`, a function of the event: it reads the id from the payload, narrowed with `is()` for every
+  event the processor handles (an event handed to a processor carries no tags), and answers `e.identifier` for
+  anything else. `concurrent`, `segmented` and `deadLettering` on one processor take the SAME function; with two
+  different ones the processor refuses to be built;
+- order holds within a key only. Two keys' events are handled in either order, and at the same time on two
+  instances, so a handler touches only what belongs to its event's key;
+- `startingSegments` is what a processor STARTS with, and only that. Once it has run, its token rows say how many
+  segments it has, and changing the number (in `#kit` or anywhere else) changes nothing for it: an operator splits or
+  merges the segments of a running processor (`splitSegment`, `mergeSegment`). So never pick a count in a slice, and
+  never change the kit's to resize a processor that exists;
+- one instance holding every segment is normal (the only instance, or the first to start): the segments it holds
+  share one read of the log.
+
+**An automation parks a failure in its lane and tries it again by itself:**
+
+```ts
+const perCart: Sequence = (e) => (is(e, CartSubmitted) ? e.payload.aggregateId : e.identifier)
+
+const processor = retrying(
+  deadLettering(
+    segmented(concurrent(batched(eventProcessor("publish-cart"), 100), perCart), startingSegments, perCart),
+    deadLetterQueue,
+    perCart,
+  ),
+  automationRetryDelay,
+)
+```
+
+`concurrent` runs a batch's keys side by side. `deadLettering` parks an event whose handling throws, and every later
+event of the same key behind it, in the app's dead-letter queue, so the other keys go on. `retrying` replays a parked
+lane after `automationRetryDelay` (`#kit`: 30 seconds, doubling up to an hour), from its first event on, stopping
+where one fails again. Nothing gives up on a lane: it is tried until it passes, so a deploy that fixes the cause
+clears it without anyone replaying it. That is why an automation lets a failure throw, and why a failure that could
+never pass is not thrown but decided (see "An answer or a failure").
+
+**A projection has no dead-letter queue and no `retrying`.** Parking an event would leave its rows wrong while later
+events were applied over them. A projection handler that throws fails its batch: nothing of the batch is written,
+its segment holds, and the batch is tried again in order, after a delay that grows to a minute, until it passes. The
+other segments go on. `segmented(batched(eventProcessor("cart-items"), 100), startingSegments, perCart)` when its
+rows belong to one key; `batched(eventProcessor("<slice-folder>"), 100)`, one segment, when they do not.
+
+**An automation that keeps its todo list in a read model of its own** is a projection and an automation on one
+processor, so it has no dead-letter queue either: a failing send holds it, and is tried again in order as a failing
+projection is. It is segmented only if it passes the test; `archive-item`, which reads the rows of every cart, is one
+segment.
 
 ## Who is asking
 

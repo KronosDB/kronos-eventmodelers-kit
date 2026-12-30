@@ -68,20 +68,22 @@ Inside `src/slices/<context>/<slice>/`:
 | `state.ts` | EVERY fold the slice loads, in one file: the automation's states and the command's decision state alike — never a file of its own (`mailing.ts`, …) |
 | `schema.ts`, `projection.ts` | only for a todo list kept in a read model of its own: its table, and one plain `eventHandler` per INBOUND event, listed first in `automation` |
 | `command.ts`, `handler.ts` | the command it sends (with its rejections inline), when this slice owns it, as in build-state-change, without a contract |
-| `<client>.ts` | only when it calls an outside system: the type of what it needs from it, each call taking `ctx: ClientContext` last, e.g. `publisher.ts` with `CartPublisher` |
-| `index.ts` | a function of exactly what the slice uses, building its processor (below) and returning `{ commandHandlers: [handle], queryHandlers: [], eventHandlers: automation.map((handler) => ({ ...handler, processor })) }`, all three lists: `(eventProcessor: (name: string) => EventProcessor, deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor) => …`; with a read model of its own, `eventProcessor` alone (below); never the database: `main.ts` pipes every event handler through `drizzleHandler` so it gets `ctx.db`; when the command calls an outside system, its client first: `publishCart(publisher, eventProcessor, deadLettering)`, wired in the context's `index.ts` (`.build-kit/CLAUDE.md`, "What a slice needs from outside") |
+| `<client>.ts` | only when it calls an outside system: the type of what it needs from it, each call taking `ctx: ClientContext` last and resolving with the answers the system can give, e.g. `publisher.ts` with `CartPublisher`, `payments.ts` with `Payments` |
+| `index.ts` | a function of exactly what the slice uses, building its processor (below) and returning `{ commandHandlers: [handle], queryHandlers: [], eventHandlers: automation.map((handler) => ({ ...handler, processor })) }`, all three lists: `(eventProcessor: (name: string) => EventProcessor, deadLetterQueue: SequencedDeadLetterQueue) => …`; with a read model of its own, `eventProcessor` alone (below); never the database: `main.ts` pipes every event handler through `drizzleHandler` so it gets `ctx.db`; when the command calls an outside system, its client first: `publishCart(publisher, eventProcessor, deadLetterQueue)`, wired in the context's `index.ts` (`.build-kit/CLAUDE.md`, "What a slice needs from outside") |
 | `slice.spec.ts` | exactly the slice's scenarios: one `it(...)` per specification and storyline, the command's decisions and the automation driven by its trigger; none when the board has none |
 
 ## The processor
 
 Each slice builds its own in its `index.ts`, with kronos-ts directly, named after the slice folder (a new name
-replays the log from the start). The slice's function takes `eventProcessor`, core's with the log, tokens and unit of
-work already applied, so it says only the name, and what the processor does with its batch. A stateful automation
-runs one lane per id it acts on, lanes side by side, a failing event parked in its own lane only — `concurrent` and
-`deadLettering` take the same sequence. `deadLettering` comes in as a parameter, core's with the app's dead-letter
-queue already applied, so the slice gives it only its processor and its lanes. The sequence reads the id from the
-payload, narrowed with `is()` so the field is typed (an event handed to a processor carries no tags); each event the
-automation reacts to gets its own `is()`, and anything else runs in a lane of its own:
+replays the log from the start), every wrapper written out: no shared builder, so the file shows what this
+automation does with a batch and with a failure. The rules are in `.build-kit/CLAUDE.md`, "A slice's processor"; this
+is what they come to for an automation.
+
+The slice's function takes `eventProcessor`, core's with the log, tokens and unit of work already applied, and
+`deadLetterQueue`, the app's dead-letter queue. An automation acts on one thing at a time (a cart, an account), and
+that thing's id is its key: a `Sequence` that reads the id from the payload, narrowed with `is()` so the field is
+typed (an event handed to a processor carries no tags), one `is()` per event the automation reacts to, and
+`e.identifier` for anything else. The same function goes to `concurrent`, `segmented` and `deadLettering`:
 
 ```ts
 const perCart: Sequence = (e) => (is(e, CartSubmitted) ? e.payload.aggregateId : e.identifier)
@@ -89,9 +91,16 @@ const perCart: Sequence = (e) => (is(e, CartSubmitted) ? e.payload.aggregateId :
 export const publishCart = (
   publisher: CartPublisher,
   eventProcessor: (name: string) => EventProcessor,
-  deadLettering: (processor: EventProcessor, sequence: Sequence) => EventProcessor,
+  deadLetterQueue: SequencedDeadLetterQueue,
 ) => {
-  const processor = deadLettering(concurrent(batched(eventProcessor("publish-cart"), 100), perCart), perCart)
+  const processor = retrying(
+    deadLettering(
+      segmented(concurrent(batched(eventProcessor("publish-cart"), 100), perCart), startingSegments, perCart),
+      deadLetterQueue,
+      perCart,
+    ),
+    automationRetryDelay,
+  )
   return {
     commandHandlers: [handle(publisher)],
     queryHandlers: [],
@@ -100,13 +109,57 @@ export const publishCart = (
 }
 ```
 
-An automation with a read model of its own runs it and the automation on one processor in global order, its
-projection handlers first, so the rows it reads are current up to the very event it handles:
-`batched(eventProcessor("<slice-folder>"), 100)`. No lanes and no dead-lettering: a failing send holds the slice. Say
-so in a comment on the processor. Its function takes no `deadLettering`, only `eventProcessor`, as
+Innermost first:
+- `batched(…, 100)`: up to 100 events in one unit of work;
+- `concurrent(…, perCart)`: the batch's carts side by side, each cart's events in order;
+- `segmented(…, startingSegments, perCart)`: the carts are spread over the app's instances. `startingSegments` comes
+  from `#kit`; never write a number here. It is right for an automation because every event it handles carries the
+  key and its state is loaded by it;
+- `deadLettering(…, deadLetterQueue, perCart)`: an event whose handling throws is parked with everything behind it
+  for the same cart; the other carts go on;
+- `retrying(…, automationRetryDelay)`: the processor replays a parked cart by itself, after `#kit`'s delay (30
+  seconds, doubling up to an hour), until it passes. Nothing replays it by hand and nothing gives up on it.
+
+So a handler that throws is tried again for as long as it throws. That is what a failure wants and what a decided
+answer must never get: see "An answer or a failure" below.
+
+An automation with a read model of its own runs it and the automation on one processor, its projection handlers
+first, so the rows it reads are current up to the very event it handles:
+`batched(eventProcessor("<slice-folder>"), 100)`. It has no dead-letter queue, because a parked projection event
+would leave the rows wrong: a failing send holds the processor, which tries the batch again in order (after a delay
+that grows to a minute) until it passes. It is segmented only when every event it handles carries one key and no
+handler reads or writes another key's rows; `archive-item` reads the rows of every cart, so it is one segment, and
+says so in one line above its processor. Its function takes no `deadLetterQueue`, only `eventProcessor`, as
 `references/from-a-read-model/archive-item/index.ts` does: `archiveItem = (eventProcessor) => …`, every event handler
 `{ ...handler, processor }`. No slice takes the database or puts a wrapper over its handlers for it: `main.ts` pipes
 every query and event handler through `drizzleHandler` so it gets `ctx.db`, in the handling's transaction, the batch's for a processor.
+
+## An answer or a failure
+
+When the slice does something in an outside system, its command's handler makes the call, and the call ends in one of
+two ways (`.build-kit/CLAUDE.md`, "What a slice needs from outside"). Worked example:
+`references/outside-call/` (an order is charged; the payment system can decline) — open every file.
+
+- **The system answered**, yes or no. A decline, a refusal, an unknown address are answers: asking again gets the
+  same one. The handler records the answer as its event and returns `{ ok: true }`; the state folds that event as
+  closing the item, exactly as it folds the one for success:
+
+  ```ts
+  const answer = await payments.charge(order, ctx)
+  if (answer.charged) ctx.append(OrderCharged, { orderId: order.orderId, chargeId: answer.chargeId })
+  else ctx.append(ChargeDeclined, { orderId: order.orderId, reason: answer.reason })
+  return { ok: true }
+  ```
+
+- **The call failed**: unreachable, a timeout, an answer the client cannot read, a setting that is missing, a bug.
+  The client throws; the handler has no `try`, and neither has the automation. The processor parks the item's lane
+  and makes the call again by itself. Nothing is recorded, because nothing is known.
+
+Never the third way: a `catch` that appends a "…Failed" event, returns a rejection the board does not have, or only
+logs. The item would be closed or passed over with the work not done, and no retry would follow. The client's type
+is where the two are told apart: it resolves with the system's answers and throws everything else. When the board
+has no event for an answer the system can give, do not invent one: answer it as the command's own rejection, record
+nothing, log why the automation moves on, and record the gap with `info --kind limitation`.
 
 ## Steps
 
@@ -127,6 +180,7 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
    the same id appends nothing). Field `mapping`s on the processor say which state field fills which command field.
    When the slice does something in an outside system (mails, publishes, charges), the command's handler makes the
    call, with its `ctx`, before it appends: `handle` is a function of the client, as `publish-cart/handler.ts` is.
+   What the system answers is recorded; a call that fails is thrown, never caught ("An answer or a failure").
 4. **Automation.** `ctx.load` the state (in steps if it reads better), or select the todo list through `ctx.db`;
    when there is nothing to do, return; otherwise `ctx.send` once per item, its payload taken from the trigger's
    where the trigger carries it, and anything the command's outside call needs made (a token) derived from the
@@ -148,9 +202,9 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
      decisions (`[handle(stub)]` when it calls an outside system: a stand-in, never asserted), in memory, as in
      build-state-change. The command handler alone: in the whole slice the automation would act on a `given` trigger,
      as it does in production, and the decision would see the command already sent.
-   - `const { app, eventProcessor, deadLettering } = await testInfrastructure()` and
-     `const scenarios = fixture(app(<slice>(eventProcessor, deadLettering)))` for the automation, its arguments the
-     ones its function takes (`publishCart(stub, eventProcessor, deadLettering)` when its command takes a client: a
+   - `const { app, eventProcessor, deadLetterQueue } = await testInfrastructure()` and
+     `const scenarios = fixture(app(<slice>(eventProcessor, deadLetterQueue)))` for the automation, its arguments the
+     ones its function takes (`publishCart(stub, eventProcessor, deadLetterQueue)` when its command takes a client: a
      stand-in that runs in `ctx.trace.run(...)` as a real one does). With a read model of its own it runs on Postgres
      (`bun run infra:up`): `const { app, eventProcessor } = await testInfrastructure({ db: true })` and
      `app(<slice>(eventProcessor))`.
@@ -162,8 +216,11 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
    answer it). One `it(...)` per `specifications[]` entry and storyline, named with its title, and no other tests:
    none for a retry, a batch, the actor or an outside call, and no assertion a scenario does not make (see "Tests
    are the model's scenarios" in `.build-kit/CLAUDE.md`). A slice with no scenarios has no spec file.
+   Only when the board itself has a scenario about a failed call being made again: kronos-ts times a retry on the
+   wall clock, which the fixture's clock does not move, so that one test runs under Bun's fake timers, as the last
+   test of `references/outside-call/slice.spec.ts` does. Copy its `meanwhile` and `later` as they are.
 7. **List the slice** in its context's `index.ts` (`src/slices/<context>/index.ts`): one import, the slice called
-   once into a const (`const publish = publishCart(publisher, eventProcessor, deadLettering)`), and its lists spread
+   once into a const (`const publish = publishCart(publisher, eventProcessor, deadLetterQueue)`), and its lists spread
    into the context's `commandHandlers` and `eventHandlers` (`...publish.commandHandlers`, `...publish.eventHandlers`:
    both, or the automation never reacts or its command has no handler); it has no `router`. A new context: that file, and in `src/slices/index.ts` its call into a const in `app`, its
    lists spread into the app's, its `router` and its `statuses`. When
@@ -182,5 +239,8 @@ with a typed, real initial value and no `null`: see "State holds facts, never pl
 - [ ] every event a state folds carries the tags its query asks for
 - [ ] the command's handler appends nothing when the item is closed already (a second send lands once)
 - [ ] an outside call is made by the command's handler, with its `ctx`, and a repeat sends and records exactly what the first attempt did
+- [ ] what the outside system answered, a refusal included, is recorded and closes the item; a call that failed is thrown and caught nowhere, and no "failed" event or rejection was invented for it
+- [ ] the processor is written out in `index.ts`: `batched`, `concurrent`, `segmented`, `deadLettering` and `retrying` with one key function, `startingSegments` and `automationRetryDelay` from `#kit` (with a read model of its own: `batched` alone, and `segmented` only if no handler reaches across keys)
+- [ ] comments say only what the code and the board do not
 - [ ] its state has no `null`, `undefined` or optional field standing for "not yet"
 - [ ] every specification and storyline is an `it(...)` named with its title, and there are no other tests

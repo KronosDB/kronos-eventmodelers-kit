@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm"
 import { CartCleared, ItemAdded, ItemArchived, ItemRemoved } from "../events"
 import { archiveItemCarts } from "./schema"
 
-/** Which carts hold which product: the todo list's INBOUND events, and the one that closes an item. */
 export const projection = [
   eventHandler(ItemAdded, async ({ payload: p }, ctx: EventContext) => {
     await ctx.db

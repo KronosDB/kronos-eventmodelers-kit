@@ -6,8 +6,8 @@ import { Reminders } from "./state"
 
 const BETWEEN_REMINDERS = Temporal.Duration.from({ hours: 24 })
 
-/** The current instant is the unit of work's, never the wall clock: a test moves it, and a retry sees the same one. */
 export const handle = commandHandler(SendReminder, async ({ payload: p }, ctx: CommandContext) => {
+  // The unit of work's instant, never the wall clock: a test moves it, and a retry sees the same one.
   const now = Temporal.Instant.fromEpochMilliseconds(ctx.unitOfWork.now())
   const reminders = await ctx.load(Reminders, { orderId: p.orderId })
   if (reminders.reminded) {
