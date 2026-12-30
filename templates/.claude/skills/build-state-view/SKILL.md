@@ -26,7 +26,7 @@ Inside `src/slices/<context>/<slice>/`:
 | `state.ts` | only if the view folds the log instead of a table: every `state(...)` it loads, never in a file of its own |
 | `contract.ts` | Request (`<Query>.payload`) / Response (`<Query>.result.success`) and the `GET` procedure; a live view also its `GET …/stream` procedure |
 | `controller.ts` | `context.query(...)`, answer the read model without `ok`; a live view also its stream (`context.subscribe(...)`) |
-| `index.ts` | `export const <camelName> = (eventProcessor: (name: string) => EventProcessor) => { … }`: its processor, and `{ commandHandlers: [], queryHandlers, eventHandlers }`, each projection handler on the processor, as `references/example/cart-items/index.ts` does (step 3); beside it `export { router } from "./controller"` (and `statuses`, when the view refuses) |
+| `index.ts` | `export const <camelName> = (eventProcessor: (name: string) => EventProcessor) => { … }`: its processor (segmented by its key when its rows each belong to one, step 3), and `{ commandHandlers: [], queryHandlers, eventHandlers }`, each projection handler on the processor, as `references/example/cart-items/index.ts` does (step 3); beside it `export { router } from "./controller"` (and `statuses`, when the view refuses) |
 | `slice.spec.ts` | exactly the slice's scenarios: one `it(...)` per specification and storyline, against Postgres, nothing else; none when the board has none |
 
 **Live views are opt in, and the test is the view's INBOUND events.** For each one, find what appends it (the board's
@@ -60,13 +60,26 @@ screen only; the automation keeps its own. A storyline example is the last test 
    or a Drizzle `timestamp` whose `Date` is converted to and from Temporal right at the column.
 3. **Projection.** One handler per INBOUND event, each writing through `ctx.db` (typed `EventContext`), exported as a
    plain list. The slice's `index.ts` is a function of exactly what it uses: `eventProcessor`, core's with the log,
-   tokens and unit of work already applied. It builds its processor,
-   `const processor = batched(eventProcessor("<slice-folder>"), 100)` — global order, no dead-lettering; named for
-   what it writes: a new table means a new name, so it replays from the start — and returns
+   tokens and unit of work already applied. It builds its processor, named for
+   what it writes (a new table means a new name, so it replays from the start), and decides one thing about it
+   (`.build-kit/CLAUDE.md`, "A slice's processor"): **do its rows each belong to one key?** The test: every INBOUND
+   event carries the key (a cart's id, an account's), and no handler reads or writes a row of another key.
+   - Yes (a cart's items, an account's sessions): the processor is segmented by that key, so the app's instances
+     share its work: `segmented(batched(eventProcessor("<slice-folder>"), 100), startingSegments, perCart)`, with
+     `startingSegments` from `#kit` (never a number of your own) and the key a `Sequence` that reads the id from the
+     payload, one `is()` per INBOUND event and `e.identifier` for anything else, as
+     `references/example/cart-items/index.ts` does. Order then holds within a key only, which is all such a view
+     needs.
+   - No (a table that keeps a value unique among all keys, a list ordered across them, a count over everything, an
+     INBOUND event that does not carry the key): `batched(eventProcessor("<slice-folder>"), 100)`, one segment in
+     log order, with the reason in one line above it.
+
+   Either way a projection has no dead-letter queue and no `retrying`: a handler that throws fails its batch, the
+   segment holds and the batch is tried again in order until it passes, so a view never skips an event. It returns
    `{ commandHandlers: [], queryHandlers: [handle], eventHandlers: projection.map((handler) => ({ ...handler, processor })) }`:
    all three lists, an empty one for the kind it has none of. It never takes the database or puts a wrapper over its
    handlers for it: `main.ts` pipes every query and event handler through `drizzleHandler` so it gets `ctx.db` in the
-   handling's transaction. `batched` and `EventProcessor` come from `@kronos-ts/core`.
+   handling's transaction. `batched`, `segmented`, `is`, `Sequence` and `EventProcessor` come from `@kronos-ts/core`.
    **A live view's handlers emit what they changed**, as `cart-items/projection.ts` does: every write ends in
    `.returning(...)` with the view's columns, and the handler emits each returned row with
    `ctx.emitUpdate(<Query>, (q) => q.<id> === p.<id>, update)`, the filter matching the subscribers by the query's
@@ -136,6 +149,8 @@ then print again.
 - [ ] every read-model field is in the result and the Response, and nothing else is
 - [ ] `query.ts` holds types only; every Request, Response and stream field is documented in `contract.ts`
 - [ ] every INBOUND event has a projection handler, and every write is safe to repeat
+- [ ] the processor is segmented by its key when every INBOUND event carries it and no handler reaches across keys; otherwise it is one segment, with the reason in one line
+- [ ] comments say only what the code and the board do not
 - [ ] the migration is generated and committed
 - [ ] every specification and storyline is an `it(...)` named with its title, and there are no other tests
 - [ ] each INBOUND event's origin is checked: a view any automation or other actor writes streams; the choice and its event are recorded; a live view emits from every handler

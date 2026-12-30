@@ -1,7 +1,6 @@
 import { withNamespace } from "@kronos-ts/core"
 import { z } from "zod"
 
-/** The context's namespace and every event in it. Slices share these, and nothing else. */
 export const ns = withNamespace("understanding-eventsourcing")
 
 export const CartCreated = ns.event("CartCreated", {
@@ -43,7 +42,7 @@ export const PriceChanged = ns.event("PriceChanged", {
   tags: { productId: (p) => p.productId },
 })
 
-/** A product in a submitted cart. The model's `orderedProducts` is Custom with no subfields; assumed: id and price. */
+// Assumed: the model's `orderedProducts` is Custom with no subfields.
 export const OrderedProduct = z.object({ productId: z.uuid(), price: z.number() })
 
 export const CartSubmitted = ns.event("CartSubmitted", {

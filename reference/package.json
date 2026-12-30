@@ -13,10 +13,10 @@
     "telemetry:up": "docker compose --profile telemetry up -d --wait telemetry"
   },
   "dependencies": {
-    "@kronos-ts/core": "0.13.0",
-    "@kronos-ts/kronosdb": "0.14.0",
-    "@kronos-ts/otlp": "0.7.8",
-    "@kronos-ts/postgres": "0.22.0",
+    "@kronos-ts/core": "0.17.0",
+    "@kronos-ts/kronosdb": "0.14.4",
+    "@kronos-ts/otlp": "0.8.0",
+    "@kronos-ts/postgres": "0.23.1",
     "@orpc/contract": "2.0.0-beta.53",
     "@orpc/openapi": "2.0.0-beta.53",
     "@orpc/server": "2.0.0-beta.53",
@@ -26,7 +26,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@kronos-ts/test": "0.10.0",
+    "@kronos-ts/test": "0.10.4",
     "@types/bun": "^1.4.4",
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2"

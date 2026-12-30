@@ -4,7 +4,6 @@ import { CartCleared, ItemAdded, ItemArchived, ItemRemoved } from "../events"
 
 type Items = { items: { itemId: string; productId: string }[] }
 
-/** The cart's items, each with its product: which ones a product's change takes out. */
 export const CartProducts = state({
   id: { aggregateId: z.uuid() },
   tags: (id) => ({ aggregateId: id.aggregateId }),

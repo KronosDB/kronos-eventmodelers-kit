@@ -5,12 +5,9 @@ import { CartCleared, CartCreated, ItemAdded, ItemArchived, ItemRemoved } from "
 import { GetCartItems } from "./query"
 import { cartItems } from "."
 
-// The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
-
 const { app, eventProcessor } = await testInfrastructure({ db: true })
 const scenarios = fixture(app(cartItems(eventProcessor)))
 
-// Every scenario shares the app, so each one uses a cart of its own.
 const item = (aggregateId: string, n: number, price: number) => ({
   aggregateId,
   itemId: Bun.randomUUIDv7(),

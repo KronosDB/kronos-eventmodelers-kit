@@ -2,7 +2,6 @@ import { state } from "@kronos-ts/core"
 import { z } from "zod"
 import { CartCleared, CartCreated, ItemAdded, ItemArchived, ItemRemoved } from "../events"
 
-/** The cart as this decision needs it: whether it exists, and which items are in it. */
 export const Cart = state({
   id: { aggregateId: z.uuid() },
   tags: (id) => ({ aggregateId: id.aggregateId }),

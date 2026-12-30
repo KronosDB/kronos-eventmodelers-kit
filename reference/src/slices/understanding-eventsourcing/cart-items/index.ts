@@ -1,16 +1,14 @@
-import { batched, type EventProcessor } from "@kronos-ts/core"
+import { startingSegments } from "#kit"
+import { batched, type EventProcessor, is, segmented, type Sequence } from "@kronos-ts/core"
+import { CartCleared, ItemAdded, ItemArchived, ItemRemoved } from "../events"
 import { handle } from "./handler"
 import { projection } from "./projection"
 
-/**
- * The view: its read and its projection. Both reach the read-model database as `ctx.db`, in the handling's
- * transaction, from the wrappers `main.ts` puts on every query and event handler.
- *
- * The processor: global order, a batch of events per transaction, no dead-letter queue: a failing handler holds the
- * token and retries. Named for what it writes: a new table means a new name, so it replays from the start.
- */
+const perCart: Sequence = (e) =>
+  is(e, ItemAdded) || is(e, ItemRemoved) || is(e, ItemArchived) || is(e, CartCleared) ? e.payload.aggregateId : e.identifier
+
 export const cartItems = (eventProcessor: (name: string) => EventProcessor) => {
-  const processor = batched(eventProcessor("cart-items"), 100)
+  const processor = segmented(batched(eventProcessor("cart-items"), 100), startingSegments, perCart)
   return {
     commandHandlers: [],
     queryHandlers: [handle],

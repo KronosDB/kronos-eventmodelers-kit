@@ -5,10 +5,10 @@
     "": {
       "name": "kronos-app",
       "dependencies": {
-        "@kronos-ts/core": "0.13.0",
-        "@kronos-ts/kronosdb": "0.14.0",
-        "@kronos-ts/otlp": "0.7.8",
-        "@kronos-ts/postgres": "0.22.0",
+        "@kronos-ts/core": "0.17.0",
+        "@kronos-ts/kronosdb": "0.14.4",
+        "@kronos-ts/otlp": "0.8.0",
+        "@kronos-ts/postgres": "0.23.1",
         "@orpc/contract": "2.0.0-beta.53",
         "@orpc/openapi": "2.0.0-beta.53",
         "@orpc/server": "2.0.0-beta.53",
@@ -18,7 +18,7 @@
         "zod": "^4.6.7",
       },
       "devDependencies": {
-        "@kronos-ts/test": "0.10.0",
+        "@kronos-ts/test": "0.10.4",
         "@types/bun": "^1.4.4",
         "drizzle-kit": "^0.31.11",
         "typescript": "^7.0.2",
@@ -84,15 +84,15 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.25.12", "", { "os": "win32", "cpu": "x64" }, "sha512-alJC0uCZpTFrSL0CCDjcgleBXPnCrEAhTBILpeAp7M/OFgoqtAetfBzX0xM00MUsVVPpVjlPuMbREqnZCXaTnA=="],
 
-    "@kronos-ts/core": ["@kronos-ts/core@0.13.0", "", { "dependencies": { "uuid": "^11" } }, "sha512-BeGQmqPU/52LJz4VmcPsJy1PxrigWlQ45mdZWRlXg0UNilwvM5z5bUMYLOX/1xfOg6eO1AptZrGv3mGGjBAu4g=="],
+    "@kronos-ts/core": ["@kronos-ts/core@0.17.0", "", { "dependencies": { "uuid": "^11" } }, "sha512-kdfiAfPWXaeEzwLcdbnyFUzWOSIYP7IJZZr9xw2rYzO2jhcGUUQdOkgh/2KJ0mdZAvrcV2m5i8An+vxjgVhR4A=="],
 
-    "@kronos-ts/kronosdb": ["@kronos-ts/kronosdb@0.14.0", "", { "dependencies": { "@kronos-ts/core": "0.13.0" } }, "sha512-G10AOCw02+3uamWH/885yG5uJ+Ew5j2RjoXIJKinjFB+X5zPRuVbpaMLS7MPduwMDHtDmKwjQMa+sFnjzuJw/A=="],
+    "@kronos-ts/kronosdb": ["@kronos-ts/kronosdb@0.14.4", "", { "dependencies": { "@kronos-ts/core": "0.17.0" } }, "sha512-5KF5uGB5h7PBjrk8isI39tJEq2O7sRrllQtQ7BTugRmEdAXZzkEvH+Zh84YnzscJZ8R6xWmmpyzSlruUsq6yPQ=="],
 
-    "@kronos-ts/otlp": ["@kronos-ts/otlp@0.7.8", "", { "dependencies": { "@kronos-ts/core": "0.13.0" } }, "sha512-hkbe5f8A5SW1NXw9ehmBsCq4GS0NErjF+0qO9aBvN/LBX+g3maNS9koO9L8pSCn+014TD6cRwlvP7PP/zpbuGw=="],
+    "@kronos-ts/otlp": ["@kronos-ts/otlp@0.8.0", "", { "dependencies": { "@kronos-ts/core": "0.17.0" } }, "sha512-WrgB1cjZ9UnBmcZ+2AFqC9mJ9plaG7IpXYMnsR5KV7aPSV1TDSzataqt9ogf4lti4BJkW5T1k1L1oVX8LZkHrw=="],
 
-    "@kronos-ts/postgres": ["@kronos-ts/postgres@0.22.0", "", { "dependencies": { "@kronos-ts/core": "0.13.0" }, "peerDependencies": { "pg": "^8.20.0", "postgres": "^3.4.9 || ^4.1.1" }, "optionalPeers": ["pg", "postgres"] }, "sha512-u9Z/TsCBSk2wKzgzpPIfLvVXP2bTvvzncCTrSL3pOF59ohftY2KcREjNQvN61d6MK9dTTqciZTT3hqssmB3bcQ=="],
+    "@kronos-ts/postgres": ["@kronos-ts/postgres@0.23.1", "", { "dependencies": { "@kronos-ts/core": "0.17.0" }, "peerDependencies": { "pg": "^8.20.0", "postgres": "^3.4.9 || ^4.1.1" }, "optionalPeers": ["pg", "postgres"] }, "sha512-9+mLesrgnR/PQ39l+/1FIXw+YbL51Md8zGkrPVvAuJqGFlR3K/NdnfzIQExpj2BR0Q8FZIG0+ZMEfeP+ucNivQ=="],
 
-    "@kronos-ts/test": ["@kronos-ts/test@0.10.0", "", { "dependencies": { "@kronos-ts/core": "0.13.0" } }, "sha512-r5OZV9ahFxoPHkxsI7bc0lPoRnl0y+oiBW6EED/LXNDvbsajYC7ztEPpCrMRvPgKxT/1GkgTFglocYhSRAADBw=="],
+    "@kronos-ts/test": ["@kronos-ts/test@0.10.4", "", { "dependencies": { "@kronos-ts/core": "0.17.0" } }, "sha512-lZ9566pKTnpeg2dISa23lgzbLlTh2fTnA3vkzKNFHHE1/TcWlRCJ5C4Nka4IZX1DTl63ATlGLDwnSa9xBo8Fhw=="],
 
     "@openapi-spec/downgrader": ["@openapi-spec/downgrader@0.8.0", "", { "dependencies": { "@openapi-spec/types": "^0.8.0" } }, "sha512-QPVfSwd1LkhWrstgJbloRzoaiwyVMw6VwcCyV+ObxFBf8L3MDuPR3vvS0lfcn7r6cYrxsW9PDUh4bD6E9UFHhQ=="],
 

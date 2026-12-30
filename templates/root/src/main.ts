@@ -5,7 +5,7 @@ import { postgresHandler } from "@kronos-ts/postgres"
 import {
   close,
   commandBus,
-  deadLettering,
+  deadLetterQueue,
   eventProcessor,
   eventStore,
   exporter,
@@ -17,8 +17,7 @@ import {
 import { listen } from "./server"
 import { app } from "./slices"
 
-// The final wiring: the app's handlers (src/slices/index.ts) wired to the infrastructure (src/config.ts) and run.
-const handlers = app(eventProcessor, deadLettering)
+const handlers = app(eventProcessor, deadLetterQueue)
 
 // A kind's list arrives with its first slice (an empty list has no type to infer).
 const running = kronos({})

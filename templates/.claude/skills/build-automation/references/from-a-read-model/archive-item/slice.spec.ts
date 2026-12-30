@@ -5,9 +5,6 @@ import { ItemAdded, ItemArchived, ItemRemoved, PriceChanged } from "../events"
 import { ArchiveItem } from "./command"
 import { archiveItem } from "."
 
-// The slice's scenarios on the board, one test each, named with the scenario's title, and no other tests.
-
-// Scenarios share the app, so each uses carts, items and products of its own.
 const added = (aggregateId: string, itemId: string, productId: string) =>
   event(ItemAdded, { aggregateId, itemId, productId, description: "", image: "", price: 1 })
 

@@ -5,7 +5,6 @@ import { openapi } from "@orpc/openapi"
 import { z } from "zod"
 import { AddItem } from "./command"
 
-/** What the caller sends: the command's payload, as is, in the API's words. */
 export const Request = documented(AddItem.payload, {
   aggregateId: { description: "The cart. The first item creates it.", examples: ["0192f3a0-0000-7000-8000-000000000001"] },
   description: { description: "The product's name, as the cart shows it.", examples: ["Running shoes"] },
@@ -14,10 +13,8 @@ export const Request = documented(AddItem.payload, {
   itemId: { description: "This item in the cart; minted by the client, so a retry lands once.", examples: ["0192f3a0-0000-7000-8000-000000000101"] },
   productId: { description: "The product the item is.", examples: ["0192f3a0-0000-7000-8000-000000000201"] },
 })
-/** The command answers only whether it landed; readers follow the views. */
 export const Response = z.object({})
 
-/** Each rejection the command declares, as the API words it. */
 export const problems = problemsOf(AddItem, {
   CART_FULL: {
     title: "The cart is full",
@@ -46,7 +43,6 @@ const addItem = oc
   .input(Request)
   .output(Response)
 
-/** HTTP only, beside the route's method and path: what each rejection answers with. */
 export const statuses = statusesOf(AddItem, { CART_FULL: 409 })
 
 export const contract = { addItem }

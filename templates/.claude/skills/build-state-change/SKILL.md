@@ -120,3 +120,4 @@ then print again.
 - [ ] `command.ts` holds types, constraints, codes and facts only; every field, rejection and fact is worded in `contract.ts`
 - [ ] its state has no `null`, `undefined` or optional field standing for "not yet"
 - [ ] each assumption is a one-line comment where it shaped the code and an `info --kind decision` on the slice
+- [ ] there is no other comment, unless it says what the code and the board do not

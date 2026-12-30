@@ -48,4 +48,6 @@ cp "$ctx/events.ts" "$skills/build-automation/references/from-a-read-model/event
 cp -R "$ctx/archive-item" "$skills/build-automation/references/from-a-read-model/archive-item"
 # Time in a decision, with Temporal: a self-contained example, tested with the reference but not part of its app.
 cp -R "$ref/src/examples/send-reminder" "$skills/build-state-change/references/time"
+# An outside system that can refuse: its answer is recorded, a failed call is thrown and retried. Self-contained too.
+cp -R "$ref/src/examples/charge-order" "$skills/build-automation/references/outside-call"
 echo "synced templates/root and skill examples from reference/"

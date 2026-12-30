@@ -1,16 +1,13 @@
 import { pipe } from "#kit"
 import {
   correlation,
-  deadLettering as coreDeadLettering,
   eventProcessor as coreEventProcessor,
-  type EventProcessor,
   interceptingCommandBus,
   interceptingQueryBus,
   jsonSerializer,
   localCommandBus,
   localFirstQueryBus,
   localQueryBus,
-  type Sequence,
   unitOfWork,
 } from "@kronos-ts/core"
 import {
@@ -27,22 +24,18 @@ import { env } from "./env"
 import { migrate } from "./migrate"
 import { exporter } from "./telemetry"
 
-// The infrastructure, built and configured here and nowhere else. `main.ts` wires the app's handlers to it.
-
-/** Kronos's `eventProcessor` with the log, tokens and unit of work applied: a slice gives it only a name. */
 export const eventProcessor = (name: string) =>
   coreEventProcessor(name, eventStore, postgresTokenStore(pg), postgresUnitOfWork(unitOfWork, pg))
 
-/** Kronos's `deadLettering` with the dead-letter queue applied: a slice gives it only its processor and its lanes. */
-export const deadLettering = (processor: EventProcessor, sequence: Sequence) =>
-  coreDeadLettering(processor, postgresDeadLetterQueue(pg), sequence)
-
-// Postgres: the read models, tokens and dead letters.
-export const pg = postgresPool(postgresAdapter({ connectionString: env.DATABASE_URL, clientOptions: { onnotice: () => {} } }))
+export const pg = postgresPool(
+  postgresAdapter({ connectionString: env.DATABASE_URL, clientOptions: { max: env.DATABASE_POOL_SIZE, onnotice: () => {} } }),
+)
 await pg.start()
 await migrate(env.DATABASE_URL)
 
-// KronosDB: one connection for the event log and both buses. `main.ts` starts it once every handler is subscribed.
+export const deadLetterQueue = postgresDeadLetterQueue(pg)
+
+// Not started here: `main.ts` starts the connection once every handler is subscribed.
 export const context = env.KRONOSDB_CONTEXT
 export const kdb = await kronosDbConnection({
   componentName: "app",

@@ -31,13 +31,15 @@ Once the stack ships with the CLI, `--git` is no longer needed: `init --stack kr
 ```
 reference/      the reference app: Nebulit's demo model ("Understanding Eventsourcing") built by hand, with specs.
                 The single source of truth for what a slice should look like. src/examples/ holds worked examples
-                the model has no slice for (time, with Temporal), tested with the rest but not part of the app.
+                the model has no slice for (time, with Temporal; an outside system that can refuse), tested with the
+                rest but not part of the app.
 templates/      what the CLI installs (the layout every stack uses)
   root/           the starter app, GENERATED from reference/ without its slices
   build-kit/      CLAUDE.md (conventions and the decisions the kit makes), lib/ prompts
   .claude/skills/ build-state-change, build-state-view, build-automation; each skill's references/ is
                   GENERATED from the matching reference slice (and build-state-change's references/time/ from
-                  reference/src/examples/send-reminder)
+                  reference/src/examples/send-reminder, build-automation's references/outside-call/ from
+                  reference/src/examples/charge-order)
 scripts/sync.sh regenerates templates/root and the skill examples from reference/
 stack.json      for `init --stack kronos --git <this repo>`: label, kit folder
 ```
@@ -56,16 +58,36 @@ Change a convention in `reference/` first, prove it with its specs, then sync. N
 skill's `references/` by hand.
 
 The kit (`reference/src/kit/`) holds conventions only: the result and rejection shape, the protocol-neutral
-contract errors and the HTTP statuses beside them, the handler contexts, `drizzleHandler`, `untraced` and `pipe`. The
-wrappers every handler shares are not in it: `main.ts` writes them out. kronos-ts, oRPC
+contract errors and the HTTP statuses beside them, the handler contexts, `drizzleHandler`, `untraced` and `pipe`, and
+two defaults every slice's processor reads instead of picking its own: `automationRetryDelay` and `startingSegments`. The
+wrappers every handler shares are not in it: `main.ts` writes them out, and each slice writes out its own processor. kronos-ts, oRPC
 and Drizzle are used directly, with their own types. A command whose append lost a race is answered 409 at the HTTP
 edge, and the caller sends it again (it carries its own id and lands once); an automation's processor retries it. A
 store or bus that cannot be reached is answered 503.
 
+## Processors
+
+Every slice with event handlers builds its own processor in its `index.ts`, with kronos-ts's wrappers written out.
+
+- **An automation** runs one lane per thing it acts on, parks a failing event in its own lane and tries that lane
+  again by itself: `retrying(deadLettering(segmented(concurrent(batched(eventProcessor(name), 100), key),
+  startingSegments, key), deadLetterQueue, key), automationRetryDelay)`. The delay is `src/kit/retry.ts`: 30 seconds,
+  doubling up to an hour. Nothing gives up on a lane, so a handler throws only what trying again can cure: what an
+  outside system decided (a declined card, a refused address) is recorded as a fact, and a call that failed is thrown.
+- **A projection** has no dead-letter queue: a failure holds its segment and is tried again in order, so a read model
+  never skips an event.
+- **A processor whose work belongs to one key is segmented by it**, so the app's instances share its work
+  (`@kronos-ts/postgres` spreads a processor's segments over the instances that are running). The count is
+  `src/kit/segments.ts`, 8, and is only what a processor starts with: afterwards its token rows are the truth, and
+  an operator splits or merges a running processor's segments. A processor that reads across keys stays one segment.
+  With the reference app on two instances, each processor's eight segments settle at four and four within ten
+  seconds, and the survivor holds all eight again within fifteen seconds of the other being killed; see "Several
+  instances" in the starter's README for what that asks of Postgres.
+
 ## Versions
 
-kronos-ts from npm: core 0.13.0 (`isConflict`, `isNoHandler`, `isUnavailable`, the typed `App`, every query declares its result, and `validatingHandler` checks every answer against it),
-kronosdb 0.14.0 (appends retried through a failover), postgres 0.22.0 (postgres.js `^3.4.9 || ^4.1.1`), otlp 0.7.8 and `@kronos-ts/test` 0.10.0 (`fixture(app)`, `given` handled live). KronosDB 0.17+; 0.17.0 in
+kronos-ts from npm: core 0.17.0 (`isConflict`, `isNoHandler`, `isUnavailable`, the typed `App`, every query declares its result, `validatingHandler` checks every answer against it, and `retrying` with `exponentialBackoff` tries a parked lane again),
+kronosdb 0.14.4 (appends retried through a failover), postgres 0.23.1 (postgres.js `^3.4.9 || ^4.1.1`; a segmented processor's segments are balanced over the instances), otlp 0.8.0 and `@kronos-ts/test` 0.10.4 (`fixture(app)`, `given` handled live). KronosDB 0.17+; 0.17.0 in
 docker-compose, beside Postgres 18.
 oRPC 2.0.0-beta.53, Drizzle 0.45, Bun 1.4.5 (the Dockerfile's image). The reference and the starter name the same versions.
 
@@ -79,15 +101,15 @@ stops the boot. `DATABASE_URL` and `KRONOSDB_HOST` are required in `src/env.ts`.
 are answered locally first (see `config.ts`).
 
 Slices are functions, and the composition is written out. A slice's `index.ts` exports a function of exactly what it
-uses (an outside client, the `eventProcessor` its processor is built with, the `deadLettering` that parks its failures) returning its
+uses (an outside client, the `eventProcessor` its processor is built with, the `deadLetterQueue` its failures park in) returning its
 handlers in three lists, `{ commandHandlers, queryHandlers, eventHandlers }`, an empty one for each kind it has none
 of. A context's `index.ts` exports a function returning the sum of its slices' lists: each of its three lists spreads
 the lists of that kind of every slice that has one (`commandHandlers: [...addItem().commandHandlers, ...publish.commandHandlers]`),
 and a slice that builds a processor is called once, into a const, so its lists share it. `src/slices/index.ts` sums
 the contexts the same way, one line per context in `app` (beside its `router` and `statuses`). `src/config.ts` builds and configures
-the infrastructure: the log, the event store, the buses, Postgres, and core's `eventProcessor`
-and `deadLettering` with the stores and the dead-letter queue applied. `main.ts` is the final wiring: it takes the
-app's three lists from `src/slices/index.ts` (`const handlers = app(eventProcessor, deadLettering)`) and hands `kronos({ commandHandlers, queryHandlers, eventHandlers })` each of them
+the infrastructure: the log, the event store, the buses, Postgres, core's `eventProcessor`
+with the stores applied, and the dead-letter queue. `main.ts` is the final wiring: it takes the
+app's three lists from `src/slices/index.ts` (`const handlers = app(eventProcessor, deadLetterQueue)`) and hands `kronos({ commandHandlers, queryHandlers, eventHandlers })` each of them
 (`handlers.commandHandlers.map(…)`), mapped over in place:
 every `handler` piped through its kind's wrappers, innermost first (the read-model database as `ctx.db` for queries
 and event handlers, validation, correlation, logging, tracing), and handed the log and the buses. Nothing is grouped
